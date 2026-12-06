@@ -1,7 +1,7 @@
 #Requires -Version 7.2
-# LastOutput 0.2.2 — Windows PowerShell 7 output completion
+# LastOutput 0.2.3 — Windows PowerShell 7 output completion
 param([bool]$TestMode = $false)
-if (-not $IsWindows) { throw 'LastOutput 0.2.2 is the Windows edition.' }
+if (-not $IsWindows) { throw 'LastOutput 0.2.3 is the Windows edition.' }
 foreach ($file in @('Store.ps1','Parser.ps1','Capture.ps1','Menu.ps1','KeyBindings.ps1')) {
     . (Join-Path $PSScriptRoot "Private/$file")
 }
@@ -9,7 +9,8 @@ foreach ($file in @('Store.ps1','Parser.ps1','Capture.ps1','Menu.ps1','KeyBindin
 function last {
     [CmdletBinding(DefaultParameterSetName='Index')]
     param(
-        [Parameter(Position=0,ParameterSetName='Index')][int[]]$Index,
+        [Parameter(Position=0,ParameterSetName='Index')][ValidateNotNullOrEmpty()][int[]]$Index,
+        [Parameter(Mandatory,ParameterSetName='List')][switch]$List,
         [Parameter(Mandatory,ParameterSetName='All')][switch]$All,
         [Parameter(Mandatory,ParameterSetName='Raw')][switch]$Raw,
         [Parameter(Mandatory,ParameterSetName='Clear')][switch]$Clear,
@@ -22,11 +23,18 @@ function last {
     }
     if ($Raw) { foreach ($value in $script:state.Raw) { $PSCmdlet.WriteObject($value, $false) }; return }
     if ($All) { foreach ($item in $script:state.Items) { $item.Value }; return }
-    if (-not $PSBoundParameters.ContainsKey('Index')) {
+    if ($List) {
         if ($script:state.Items.Count -eq 0) { Write-Host '(No captured output)'; return }
         for ($i=0; $i -lt $script:state.Items.Count; $i++) { Write-Host ('[{0}] {1}' -f ($i+1),$script:state.Items[$i].Label) }
         if ($script:state.Truncated) { Write-Host '(Capture limit reached)' }
         return
+    }
+    if (-not $PSBoundParameters.ContainsKey('Index')) {
+        if ($script:state.Items.Count -eq 0) { throw 'No captured output. Run a command first.' }
+        if ($script:state.Items.Count -eq 1) { return $script:state.Items[0].Value }
+        $value = Select-LOMenu
+        if ($null -eq $value) { throw 'LastOutput selection cancelled or menu unavailable.' }
+        return $value
     }
     $resolved = [System.Collections.Generic.List[int]]::new()
     foreach ($n in $Index) {
@@ -40,9 +48,10 @@ function last {
 # Tests can import with -ArgumentList $true to exercise internals without interactive hooks.
 
 if (-not $TestMode) {
+    $ExecutionContext.SessionState.Module.OnRemove = { Disable-LO }
     Enable-LO
     if ($script:state.Active) {
         Set-Alias -Name lo -Value last -Scope Script
-        Export-ModuleMember -Function last,Out-Default,PSConsoleHostReadLine -Alias lo
+        Export-ModuleMember -Function last,Out-Default -Alias lo
     } else { Export-ModuleMember -Function @() }
 } else { Export-ModuleMember -Function last }

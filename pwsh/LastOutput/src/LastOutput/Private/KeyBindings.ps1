@@ -35,7 +35,41 @@ function Enable-LO {
     if ($mode -ne 'Windows') { throw 'LastOutput currently requires PSReadLine Windows edit mode (HJKL is supported inside the menu).' }
     $binding = @(Get-PSReadLineKeyHandler -Chord 'Ctrl+x' -ErrorAction SilentlyContinue)
     if ($binding.Count -and $binding[0].Function -notin @('Cut','Unbound')) { throw "Ctrl+X is already bound to $($binding[0].Function); LastOutput not enabled." }
+    $script:state.OriginalCtrlX = if ($binding.Count) { $binding[0].Function } else { 'Unbound' }
     Set-PSReadLineKeyHandler -Chord 'Ctrl+x' -BriefDescription 'LastOutput' -LongDescription 'Select previous command output (cut selection if present)' -ScriptBlock { param($key,$arg) Invoke-LOKey $key $arg }
     $script:state.Active = $true
 }
 
+
+# Restore only hooks still owned by this module. Never overwrite a later customization.
+function Disable-LO {
+    if ($null -ne $script:state.ReadLineHook) {
+        try {
+            $current = Get-Item -Path Function:global:PSConsoleHostReadLine -ErrorAction SilentlyContinue
+            if ($null -ne $current -and [object]::ReferenceEquals($current.ScriptBlock, $script:state.ReadLineHook)) {
+                if ($null -ne $script:state.OriginalReadLine) {
+                    Set-Item -Path Function:global:PSConsoleHostReadLine -Value $script:state.OriginalReadLine -Force -ErrorAction Stop
+                } else {
+                    Remove-Item -Path Function:global:PSConsoleHostReadLine -Force -ErrorAction Stop
+                }
+            }
+        } catch { Write-Warning "LastOutput input hook restoration failed: $_" }
+    }
+    if ($script:state.Active) {
+        try {
+            $binding = @(Get-PSReadLineKeyHandler -Chord 'Ctrl+x' -ErrorAction SilentlyContinue)
+            if ($binding.Count -and $binding[0].Function -eq 'LastOutput' -and
+                $binding[0].Description -eq 'Select previous command output (cut selection if present)') {
+                if ($script:state.OriginalCtrlX -eq 'Cut') {
+                    Set-PSReadLineKeyHandler -Chord 'Ctrl+x' -Function Cut -ErrorAction Stop
+                } else {
+                    Remove-PSReadLineKeyHandler -Chord 'Ctrl+x' -ErrorAction Stop
+                }
+            }
+        } catch { Write-Warning "LastOutput key restoration failed: $_" }
+    }
+    $script:state.Active = $false
+    $script:state.Pending = $false
+    $script:state.Objects.Clear()
+    Clear-LOStore
+}

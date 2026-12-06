@@ -3,6 +3,7 @@ $script:state = @{
     Pending = $false; Preserve = $false; Start = $null
     Objects = [System.Collections.Generic.List[object]]::new()
     Chars = 0; Overflow = $false; Active = $false
+    OriginalReadLine = $null; ReadLineHook = $null; OriginalCtrlX = $null
     MaxObjects = 2000; MaxCandidates = 5000; MaxChars = 524288; MaxRows = 250
 }
 

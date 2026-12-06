@@ -23,7 +23,23 @@ try {
     $loOut = @(Get-LOStartupCommand -Name Out-Default)
     if (-not $loOut.Count -or $loOut[0].CommandType -ne 'Cmdlet') { throw 'Existing Out-Default override.' }
     Assert-LOStartupNamesAvailable
-    Import-Module (Join-Path $PSScriptRoot 'LastOutput.psd1') -Global -ErrorAction Stop
+    # The host did not use the merely exported input function on pwsh 7.7.0.
+    # Install the module-bound scriptblock explicitly in the actual global scope.
+    $loModule = Import-Module (Join-Path $PSScriptRoot 'LastOutput.psd1') -Global -PassThru -ErrorAction Stop
+    try {
+        $loOriginal = if ($loRead.Count) { $loRead[0].ScriptBlock } else { $null }
+        $loHook = & $loModule {
+            param($original)
+            if (-not $script:state.Active) { throw 'LastOutput is not active.' }
+            $script:state.OriginalReadLine = $original
+            $script:state.ReadLineHook = (Get-Command PSConsoleHostReadLine -CommandType Function).ScriptBlock
+            $script:state.ReadLineHook
+        } $loOriginal
+        Set-Item -Path Function:global:PSConsoleHostReadLine -Value $loHook -Force -ErrorAction Stop
+    } catch {
+        Remove-Module -ModuleInfo $loModule -ErrorAction SilentlyContinue
+        throw
+    }
 } catch {
     Write-Warning "LastOutput not loaded: $_"
 }

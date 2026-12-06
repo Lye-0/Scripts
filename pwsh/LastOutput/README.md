@@ -1,6 +1,6 @@
-# LastOutput 0.2.2
+# LastOutput 0.2.3
 
-直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。番号指定と Ctrl+X の選択メニューを実装した、Windows 向けの自己競合修正版です。
+直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。番号指定と Ctrl+X の選択メニューを実装した、Windows 向けの入力フック・選択機能修正版です。
 
 **重要：この版は配布ファイルを作成・レビューした段階であり、PowerShell 実行環境での検証は未実施です。先に下記のテストを実行してください。外部コマンドの直接コンソール出力はベストエフォートで、すべてのコマンドを完全に捕捉できる保証はありません。**
 
@@ -39,7 +39,7 @@ pwsh -NoProfile -File ./tests/Run-Tests.ps1
 ./scripts/Install.ps1
 ```
 
-- モジュール本体だけを `$PROFILE.CurrentUserAllHosts` の親ディレクトリにある `Modules/LastOutput/0.2.2` にコピーします（通常は `Documents/PowerShell/Modules/LastOutput/0.2.2`）。
+- モジュール本体だけを `$PROFILE.CurrentUserAllHosts` の親ディレクトリにある `Modules/LastOutput/0.2.3` にコピーします（通常は `Documents/PowerShell/Modules/LastOutput/0.2.3`）。
 - 現在のホスト用のユーザープロファイル (`$PROFILE.CurrentUserCurrentHost`) の末尾に、管理対象の読み込みブロックを追加します。
 - 既存プロファイルがあれば変更前のコピーを隣に作成します。再実行してもブロックは重複しません。
 - すべてのユーザーホスト用プロファイルへの登録が必要な場合のみ `./scripts/Install.ps1 -AllHosts` を使用してください。別のホスト固有プロファイルから上書きされる可能性があります。
@@ -53,18 +53,18 @@ Get-PSReadLineKeyHandler -Chord Ctrl+x
 
 `lo` が `last` のエイリアス、Ctrl+X が `LastOutput` と表示されることを確認します。現在のセッションに存在する別の `last` / `lo`（PATH 上の外部コマンドを含む）、既存の `Out-Default` / `PSConsoleHostReadLine` の上書き、Ctrl+X のカスタム割り当てが存在するときは警告を出して有効化しません。非対話起動には原則読み込まれません。競合検査は Get-Command のワイルドカード検索に統一し、完全一致は検索結果に対して判定する設計です。未読み込みのモジュールを自動インポートしないことを回帰テストで確認してください。未読み込みの他モジュールとの将来的な名前競合は検出対象外です。
 
-### 0.2.0 / 0.2.1 から更新する場合
+### 0.2.0 / 0.2.1 / 0.2.2 から更新する場合
 
-新しいソースで上記のテストを行い、同じホストで `./scripts/Install.ps1` を再実行してください（以前 `-AllHosts` を使用した場合は今回も同じ指定）。管理ブロックが 0.2.2 のローダーを指すよう更新されます。開いている pwsh はすべて閉じ、新しいセッションで確認します。
+新しいソースで上記のテストを行い、同じホストで `./scripts/Install.ps1` を再実行してください（以前 `-AllHosts` を使用した場合は今回も同じ指定）。管理ブロックが 0.2.3 のローダーを指すよう更新されます。開いている pwsh はすべて閉じ、新しいセッションで確認します。
 
 ```powershell
 Get-Module LastOutput | Select-Object Name, Version, Path
 Get-PSReadLineKeyHandler -Chord Ctrl+x
 ls
-lo
+lo -List
 ```
 
-既にインストール済みの旧版はバージョン別ディレクトリに保持します。0.2.2 のアンインストーラーは旧版のファイルを削除しません。旧版を削除する場合は、他のホスト用プロファイルから参照されていないことを確認してから、旧バージョンのディレクトリだけを削除してください。
+既にインストール済みの旧版はバージョン別ディレクトリに保持します。0.2.3 のアンインストーラーは旧版のファイルを削除しません。旧版を削除する場合は、他のホスト用プロファイルから参照されていないことを確認してから、旧バージョンのディレクトリだけを削除してください。
 
 ## 3. 使い方
 
@@ -72,15 +72,16 @@ lo
 
 ```powershell
 ls
-lo
+lo -List
 cd (lo 2)
 ```
 
-`ls` の候補が `README.md`, `experiments`, `pyproject.toml`, `uv.lock` の順であれば、2番目は `experiments` です。実際の番号は `lo` の一覧を確認してください。
+`ls` の候補が `README.md`, `experiments`, `pyproject.toml`, `uv.lock` の順であれば、2番目は `experiments` です。実際の番号は `lo -List` の一覧を確認してください。
 
 | コマンド | 動作 |
 |---|---|
-| `last` / `lo` | 番号付き一覧を表示 |
+| `last` / `lo` | 1件ならその値、複数なら選択メニュー、0件ならエラー |
+| `lo -List` | 番号付き一覧を表示 |
 | `lo 2` | 2番目の候補 |
 | `lo -1` | 最後の候補 |
 | `lo -2` | 最後から2番目 |
@@ -115,7 +116,18 @@ cd (lo 2)
 
 メニューは既存のプロンプトやスクロールバックを壊しにくいように、VT の代替画面バッファ上で描画します。確定・キャンセルで元の画面に戻ります。長い候補の表示は省略されることがありますが、挿入する値は元の値です。
 
-**1回目の Enter は候補の確定のみです。元のコマンドを実行するには、入力内容を確認して改めて Enter を押してください。**
+**Ctrl+X で開いた場合、1回目の Enter は候補の確定のみです。元のコマンドを実行するには、入力内容を確認して改めて Enter を押してください。**
+
+### C. 番号を省略して選択
+
+```powershell
+ls
+cd (last)
+```
+
+候補1件なら値を直接返し、複数件なら選択メニューを開きます。この場合は既にコマンドを実行しているため、メニューの Enter で選んだ値を外側のコマンドに渡します。候補が0件、Esc/Ctrl+Xでキャンセル、端末がメニュー非対応の場合は例外を発生させます。空の値を返して `cd` がホームへ移動することを防ぐ設計です。一覧表示は `last -List` / `lo -List` に変更しました。`-List` は表示専用なので引数の取得には使わないでください。
+
+起動時は入力フックをグローバルスコープへ明示登録します。PSConsoleHostReadLine はモジュールの公開コマンドではなく内部フックとして扱います。`Remove-Module LastOutput` 時は自分のフック・Ctrl+X が残っている場合に限り元の状態を復元する設計です。端末を開き直す方法が確実です。
 
 ## 4. 対応範囲とデータの扱い
 
@@ -131,7 +143,7 @@ cd (lo 2)
 
 ```powershell
 git branch --format='%(refname:short)' | Write-Output
-lo
+lo -List
 # または
 git status --short | Write-Output
 ```
@@ -162,17 +174,18 @@ Set-Location -LiteralPath $demo
 New-Item -ItemType Directory -Path 'experiments','My Project' | Out-Null
 New-Item -ItemType File -Path 'README.md','uv.lock' | Out-Null
 ls
-lo
+lo -List
 ```
 
-1. `lo` の候補に4件があり、`My Project` が1件であること。`lo -Status` が `pipeline` を示すこと。
+1. `lo -List` の候補に4件があり、`My Project` が1件であること。`lo -Status` が `pipeline` を示すこと。
 2. `cd ` と入力して Ctrl+X、数字またはHJKLで `experiments` を選択し、Enterで挿入、もう一度Enterで移動。
 3. `cd ..` で戻り、`ls` を再実行。`My Project` の候補を選び、引用符付きで挿入されること。
-4. `Write-Output 'alpha beta'` の後に `lo` で2候補。`Write-Output 'single'` の後に Ctrl+X で即時挿入（実行せず Esc などで入力を消去）。
-5. `cmd.exe /c echo alpha beta` の後に `lo -Status` / `lo` で直接出力を確認。取得できなければ `cmd.exe /c echo alpha beta | Write-Output` で再確認。
+4. `Write-Output 'alpha beta'` の後に `lo -List` で2候補。`Write-Output 'single'` の後に Ctrl+X で即時挿入（実行せず Esc などで入力を消去）。
+5. `cmd.exe /c echo alpha beta` の後に `lo -Status` / `lo -List` で直接出力を確認。取得できなければ `cmd.exe /c echo alpha beta | Write-Output` で再確認。
 6. テキストを Shift+矢印で選択して Ctrl+X、切り取りされること。Ctrl+X メニュー内で数字、Backspace、Esc、Tab、方向キー、HJKLを確認。
 7. 通常のTab補完と、`cmd.exe /c exit 7` の直後の `$LASTEXITCODE` を確認。
-8. 長い出力、改行、端末サイズ変更、既存のプロンプトとの共存を確認。問題があればアンインストールしてください。
+8. `ls` → `cd (last)` → Esc でカレントディレクトリが変わらないこと、再度 `ls` → `cd (last)` で選んだフォルダーへ移動することを確認。`last -Clear` → `cd (last)` でも移動しないことを確認。
+9. 長い出力、改行、端末サイズ変更、既存のプロンプトとの共存を確認。問題があればアンインストールしてください。
 
 テスト後、必要であれば一時フォルダーを削除してください（変数 `$demo` が上記の専用フォルダーであることを確認してから）。
 

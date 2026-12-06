@@ -8,14 +8,14 @@ foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object
 }
 if (-not $IsWindows) { throw 'Run the Windows edition tests in Windows pwsh.' }
 $manifest = Test-ModuleManifest -Path (Join-Path $root 'src/LastOutput/LastOutput.psd1') -ErrorAction Stop
-if ($manifest.Version -ne [version]'0.2.2') { throw 'FAIL: module version' }
+if ($manifest.Version -ne [version]'0.2.3') { throw 'FAIL: module version' }
 Write-Host 'PASS: module manifest'
 # Test the exact startup lookup with the real module discoverable on PSModulePath.
 . (Join-Path $root 'src/LastOutput/Private/Startup.ps1')
 $startupTemp = Join-Path ([IO.Path]::GetTempPath()) ('lo-startup-'+[guid]::NewGuid().ToString('N'))
 $previousModulePath = $env:PSModulePath
 try {
-    $fixture = Join-Path $startupTemp 'LastOutput/0.2.2'
+    $fixture = Join-Path $startupTemp 'LastOutput/0.2.3'
     $null = New-Item -ItemType Directory -Path $fixture -Force
     Copy-Item -Path (Join-Path $root 'src/LastOutput/*') -Destination $fixture -Recurse -Force
     $env:PSModulePath = $startupTemp + [IO.Path]::PathSeparator + $previousModulePath
@@ -88,6 +88,28 @@ $module=Import-Module (Join-Path $root 'src/LastOutput/LastOutput.psm1') -Argume
     Assert-LO (((last 1,3) -join ',') -ceq 'README.md,pyproject.toml') 'multiple index'
     Assert-LO (((last (1..3)) -join ',') -ceq 'README.md,experiments,pyproject.toml') 'range index'
     Assert-LO (@(last -All).Count -eq 4) 'all'
+    # Temporarily replace the private menu in the module scope, then restore it.
+    $originalMenu = (Get-Command Select-LOMenu -CommandType Function).ScriptBlock
+    try {
+        Set-Item Function:script:Select-LOMenu -Value { 'experiments' }
+        Assert-LO ((last) -ceq 'experiments') 'no index uses selected menu value'
+        Set-Item Function:script:Select-LOMenu -Value { return }
+        $before = (Get-Location).Path
+        $failed = $false
+        try { Set-Location (last) } catch { $failed = $_.Exception.Message -like '*selection cancelled*' }
+        Assert-LO ($failed -and (Get-Location).Path -ceq $before) 'cancel does not change location'
+    } finally { Set-Item Function:script:Select-LOMenu -Value $originalMenu }
+    $savedItems = $script:state.Items
+    try {
+        $script:state.Items = @()
+        $before = (Get-Location).Path
+        $failed = $false
+        try { Set-Location (last) } catch { $failed = $_.Exception.Message -like '*No captured output*' }
+        Assert-LO ($failed -and (Get-Location).Path -ceq $before) 'no candidates does not change location'
+        $script:state.Items = @($savedItems[1])
+        Assert-LO ((last) -ceq 'experiments') 'single candidate without menu'
+        Assert-LO (@(last -List).Count -eq 0) 'list produces no success output'
+    } finally { $script:state.Items = $savedItems }
     $failed=$false; try { last 0 } catch { $failed=$true }; Assert-LO $failed 'reject zero'
     $failed=$false; try { last 1,99 } catch { $failed=$true }; Assert-LO $failed 'reject out of range'
     $script:state.Raw=@('one two'); Assert-LO ((last -Raw) -ceq 'one two') 'raw'
@@ -128,7 +150,7 @@ $sample="before`n# >>> PwshLastOutput managed block >>>`n& 'load.ps1'`n# <<< Pws
 if ((Remove-LOProfileBlock $sample) -cne "before`nafter`n") { throw 'FAIL: profile markers' }
 Write-Host 'PASS: profile markers'
 $pkg = Get-LOPackageInfo
-if ($pkg.Version -ne '0.2.2' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
+if ($pkg.Version -ne '0.2.3' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
 Write-Host 'PASS: package identity'
 if ((Get-LOInstallRoot) -ne (Join-Path (Split-Path -Parent $PROFILE.CurrentUserAllHosts) 'Modules/LastOutput')) { throw 'FAIL: module path' }
 Write-Host 'PASS: module path'
