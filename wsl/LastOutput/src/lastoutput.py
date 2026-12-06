@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LastOutput 0.2.1: Bash PTY proxy and candidate client (Linux)."""
+"""LastOutput 0.2.2: Bash PTY proxy and candidate client (Linux)."""
 import errno
 import fcntl
 import json
@@ -19,7 +19,7 @@ import termios
 import tty
 import unicodedata
 
-VERSION = '0.2.1'
+VERSION = '0.2.2'
 MAX_BYTES = 512 * 1024
 MAX_ITEMS = 5000
 MAX_REQUEST = 4 * 1024 * 1024
@@ -45,6 +45,34 @@ def empty(source='none'):
     return {'source': source, 'items': [], 'labels': [], 'raw': '', 'truncated': False}
 
 
+def resolve_listing(snapshot, directory):
+    """Map only a verified, ordinary single-directory ls listing to paths."""
+    if snapshot is None or directory is None:
+        return snapshot
+    try:
+        with os.scandir(directory) as entries:
+            names = set()
+            for entry in entries:
+                name = entry.name
+                if name.startswith('.'):
+                    continue
+                if (len(names) >= MAX_ITEMS or not name.isprintable()
+                        or any(ch.isspace() for ch in name)):
+                    raise ValueError('ambiguous listing')
+                names.add(name)
+        items = snapshot['items']
+        if (snapshot['truncated'] or len(items) != len(names)
+                or set(items) != names):
+            raise ValueError('listing does not match directory entries')
+        values = [os.path.join(directory, item) for item in items]
+        if sum(len(v.encode('utf-8')) for v in values) > MAX_BYTES:
+            raise ValueError('path limit exceeded')
+        return {**snapshot, 'source': 'ls-paths', 'items': values}
+    except (OSError, ValueError, UnicodeError):
+        # Never present ambiguous fragments as paths to the wrong directory.
+        return {**snapshot, 'source': 'ls-ambiguous', 'items': [], 'labels': []}
+
+
 class Capture:
     def __init__(self, token):
         self.prefix = b'\x1b]777;LastOutput;' + token.encode() + b';'
@@ -54,6 +82,8 @@ class Capture:
         self.preserve = False
         self.skipped = False
         self.snapshot = empty()
+        self.listing_directory = None
+        self.listing_count = 0
 
     def ordinary(self, data):
         if self.active and not self.skipped:
@@ -69,11 +99,17 @@ class Capture:
             self.active = True
             self.current.clear()
             self.skipped = False
+            self.listing_directory = None
+            self.listing_count = 0
         elif key == b'E':
             if self.active and not self.preserve:
                 parsed = None if self.skipped else parse_output(bytes(self.current))
+                if self.listing_count == 1:
+                    parsed = resolve_listing(parsed, self.listing_directory)
+                elif self.listing_count > 1 and parsed is not None:
+                    parsed = {**parsed, 'source': 'ls-ambiguous', 'items': [], 'labels': []}
                 self.snapshot = parsed if parsed is not None else empty('unsupported')
-                if parsed is not None and not parsed['items']:
+                if parsed is not None and not parsed['items'] and parsed['source'] != 'ls-ambiguous':
                     self.snapshot = empty()
             self.active = False
             self.preserve = False
@@ -109,6 +145,11 @@ class Capture:
 
     def request(self, req):
         op = req.get('op')
+        if op == 'ls-context':
+            if self.active:
+                self.listing_count += 1
+                self.listing_directory = req['directory']
+            return {'ok': True}
         if op == 'get':
             if req.get('preserve'):
                 self.preserve = True
@@ -410,6 +451,11 @@ def select_items(snapshot, args):
 
 
 def client(args):
+    if len(args) == 2 and args[0] == '--ls-context':
+        directory = os.path.realpath(args[1], strict=True)
+        if directory != os.getcwd():
+            request('ls-context', directory=directory)
+        return 0
     args0 = bool(args and args[0] == '--args0')
     if args0:
         args = args[1:]
@@ -438,6 +484,8 @@ def client(args):
     else:
         snapshot = request('get', preserve=args != ['--insert'])
     if args == ['--list']:
+        if snapshot['source'] == 'ls-ambiguous':
+            print('LastOutput: ambiguous directory listing; use lo -Files <directory>', file=sys.stderr)
         for i, label in enumerate(snapshot['labels'], 1):
             print(f'{i}. {visible(label)}')
     elif args == ['--status']:

@@ -65,6 +65,41 @@ lo() {
     unset '__lo_targets[-1]'
     "$@" "${__lo_targets[@]}"
 }
+# Preserve the normal ls output and exit status. Only a simple, explicit
+# directory operand can supply context; aliases such as ls --color=auto work.
+# Do not replace a user's existing ls function.
+if ! declare -F ls >/dev/null; then
+    function ls {
+        local __lo_dir= __lo_arg __lo_end=0 __lo_valid=1 __lo_status
+        if (( BASH_SUBSHELL == 0 )) && [[ -t 1 ]]; then
+            for __lo_arg in "$@"; do
+                if (( ! __lo_end )); then
+                    case $__lo_arg in
+                        --) __lo_end=1; continue ;;
+                        --color|--color=auto|--color=always|--color=never|-1|-C) continue ;;
+                        -*) __lo_valid=0; break ;;
+                    esac
+                fi
+                if [[ -n $__lo_dir || ! -d $__lo_arg ]]; then
+                    __lo_valid=0; break
+                fi
+                __lo_dir=$__lo_arg
+            done
+        else
+            __lo_valid=0
+        fi
+        if command ls "$@"; then
+            if (( __lo_valid )) && [[ -n $__lo_dir && ! $__lo_dir -ef . ]]; then
+                # Internal bookkeeping must not alter output or ls status.
+                "$LASTOUTPUT_PYTHON" "$LASTOUTPUT_CLIENT" client --ls-context "$__lo_dir" >/dev/null 2>&1 || :
+            fi
+            return 0
+        else
+            __lo_status=$?
+            return "$__lo_status"
+        fi
+    }
+fi
 __lastoutput_insert() {
     local before after selected quoted
     before=${READLINE_LINE:0:READLINE_POINT}

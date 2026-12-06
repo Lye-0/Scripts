@@ -49,7 +49,7 @@ feat(LastOutput): 出力補完機能を追加
 
 ```text
 LastOutput/v0.2.7
-wsl/LastOutput/v0.2.1
+wsl/LastOutput/v0.2.2
 ```
 
 </details>
