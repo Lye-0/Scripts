@@ -8,14 +8,14 @@ foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object
 }
 if (-not $IsWindows) { throw 'Run the Windows edition tests in Windows pwsh.' }
 $manifest = Test-ModuleManifest -Path (Join-Path $root 'src/LastOutput/LastOutput.psd1') -ErrorAction Stop
-if ($manifest.Version -ne [version]'0.2.5') { throw 'FAIL: module version' }
+if ($manifest.Version -ne [version]'0.2.6') { throw 'FAIL: module version' }
 Write-Host 'PASS: module manifest'
 # Test the exact startup lookup with the real module discoverable on PSModulePath.
 . (Join-Path $root 'src/LastOutput/Private/Startup.ps1')
 $startupTemp = Join-Path ([IO.Path]::GetTempPath()) ('lo-startup-'+[guid]::NewGuid().ToString('N'))
 $previousModulePath = $env:PSModulePath
 try {
-    $fixture = Join-Path $startupTemp 'LastOutput/0.2.5'
+    $fixture = Join-Path $startupTemp 'LastOutput/0.2.6'
     $null = New-Item -ItemType Directory -Path $fixture -Force
     Copy-Item -Path (Join-Path $root 'src/LastOutput/*') -Destination $fixture -Recurse -Force
     $env:PSModulePath = $startupTemp + [IO.Path]::PathSeparator + $previousModulePath
@@ -130,6 +130,53 @@ $module=Import-Module (Join-Path $root 'src/LastOutput/LastOutput.psm1') -Argume
         $failed = $false
         try { Set-Location (last) } catch { $failed = $_.Exception.Message -like '*selection cancelled*' }
         Assert-LO ($failed -and (Get-Location).Path -ceq $before) 'cancel does not change location'
+        # Simulate the actual interactive capture lifecycle for a nested lo.
+        # Merely checking the location is insufficient: the host can send the
+        # terminating ErrorRecord through Out-Default before the next prompt.
+        $script:state.Raw = @('README.md  experiments','pyproject.toml','uv.lock')
+        $script:state.Source = 'pipeline'
+        $script:state.Truncated = $true
+        $oldItems = $script:state.Items
+        $oldRaw = $script:state.Raw
+        for ($attempt=0; $attempt -lt 2; $attempt++) {
+            $script:state.Pending = $true
+            $script:state.Preserve = Test-LOManagementLine 'cd (lo)'
+            $script:state.Start = $null
+            $script:state.Objects.Clear()
+            Add-LOObject 'buffered output before cancellation'
+            $failed = $false
+            try { Set-Location (last) } catch {
+                $failed = $_.Exception.Message -like '*selection cancelled*'
+                # Model the error reaching the capture proxy, as reported on 7.7.
+                Add-LOObject $_
+            }
+            Assert-LO ($failed -and $script:state.Preserve) 'nested cancellation marks capture for preservation'
+            Complete-LOCapture
+            Assert-LO ((Get-Location).Path -ceq $before -and -not $script:state.Pending -and $script:state.Objects.Count -eq 0) 'cancel finalization leaves location and discards pending output'
+            Assert-LO ([object]::ReferenceEquals($oldItems,$script:state.Items) -and [object]::ReferenceEquals($oldRaw,$script:state.Raw) -and $script:state.Source -eq 'pipeline' -and $script:state.Truncated) 'cancel retains original candidates, raw output and metadata'
+        }
+        Set-Item Function:script:Select-LOMenu -Value { $script:state.Items[1].Value }
+        Assert-LO ((last) -ceq 'experiments') 'retry after repeated cancellation returns original candidate'
+        Set-Item Function:script:Select-LOMenu -Value { throw 'simulated menu failure' }
+        $script:state.Pending = $true; $script:state.Preserve = $false
+        try { $null = last } catch { Add-LOObject $_ }
+        Complete-LOCapture
+        Assert-LO ([object]::ReferenceEquals($oldItems,$script:state.Items)) 'menu failure preserves candidates'
+        $script:state.Pending = $true; $script:state.Preserve = $false
+        try { $null = last 99 } catch { Add-LOObject $_ }
+        Complete-LOCapture
+        Assert-LO ([object]::ReferenceEquals($oldItems,$script:state.Items)) 'invalid index preserves candidates'
+        # Verify preservation does not prevent the following ordinary command from updating.
+        $script:state.Pending = $true
+        $script:state.Preserve = Test-LOManagementLine 'Write-Output fresh'
+        $script:state.Start = $null
+        $script:state.Overflow = $false
+        Add-LOObject 'fresh output'
+        Complete-LOCapture
+        Assert-LO (((last -All) -join ',') -ceq 'fresh,output') 'next ordinary command replaces preserved candidates'
+        $script:state.Items = $oldItems
+        $script:state.Raw = $oldRaw
+        $script:state.Truncated = $false
     } finally { Set-Item Function:script:Select-LOMenu -Value $originalMenu }
     $savedItems = $script:state.Items
     try {
@@ -182,7 +229,7 @@ $sample="before`n# >>> PwshLastOutput managed block >>>`n& 'load.ps1'`n# <<< Pws
 if ((Remove-LOProfileBlock $sample) -cne "before`nafter`n") { throw 'FAIL: profile markers' }
 Write-Host 'PASS: profile markers'
 $pkg = Get-LOPackageInfo
-if ($pkg.Version -ne '0.2.5' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
+if ($pkg.Version -ne '0.2.6' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
 Write-Host 'PASS: package identity'
 if ((Get-LOInstallRoot) -ne (Join-Path (Split-Path -Parent $PROFILE.CurrentUserAllHosts) 'Modules/LastOutput')) { throw 'FAIL: module path' }
 Write-Host 'PASS: module path'

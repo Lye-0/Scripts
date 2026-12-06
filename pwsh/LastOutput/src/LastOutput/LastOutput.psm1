@@ -1,7 +1,7 @@
 #Requires -Version 7.2
-# LastOutput 0.2.5 — Windows PowerShell 7 output completion
+# LastOutput 0.2.6 — Windows PowerShell 7 output completion
 param([bool]$TestMode = $false)
-if (-not $IsWindows) { throw 'LastOutput 0.2.5 is the Windows edition.' }
+if (-not $IsWindows) { throw 'LastOutput 0.2.6 is the Windows edition.' }
 foreach ($file in @('Store.ps1','Parser.ps1','Capture.ps1','Menu.ps1','KeyBindings.ps1')) {
     . (Join-Path $PSScriptRoot "Private/$file")
 }
@@ -43,16 +43,32 @@ function last {
         return
     }
     if (-not $PSBoundParameters.ContainsKey('Index')) {
-        if ($script:state.Items.Count -eq 0) { throw 'No captured output. Run a command first.' }
+        if ($script:state.Items.Count -eq 0) {
+            $script:state.Preserve = $true
+            throw 'No captured output. Run a command first.'
+        }
         if ($script:state.Items.Count -eq 1) { return $script:state.Items[0].Value }
-        $value = Select-LOMenu
-        if ($null -eq $value) { throw 'LastOutput selection cancelled or menu unavailable.' }
+        try {
+            $value = Select-LOMenu
+            if ($null -eq $value) { throw 'LastOutput selection cancelled or menu unavailable.' }
+        } catch {
+            # This may be nested in another command (e.g. cd (lo)). Keep the
+            # previous capture, including metadata, instead of treating our
+            # own terminating error or alternate-screen redraw as new output.
+            # Complete-LOCapture already discards pending objects when Preserve
+            # is set; the next accepted command resets Preserve normally.
+            $script:state.Preserve = $true
+            throw
+        }
         return $value
     }
     $resolved = [System.Collections.Generic.List[int]]::new()
     foreach ($n in $Index) {
         $pos = if ($n -lt 0) { $script:state.Items.Count + $n } else { $n - 1 }
-        if ($n -eq 0 -or $pos -lt 0 -or $pos -ge $script:state.Items.Count) { throw "Candidate index $n is out of range (1..$($script:state.Items.Count))." }
+        if ($n -eq 0 -or $pos -lt 0 -or $pos -ge $script:state.Items.Count) {
+            $script:state.Preserve = $true
+            throw "Candidate index $n is out of range (1..$($script:state.Items.Count))."
+        }
         $resolved.Add($pos)
     }
     foreach ($pos in $resolved) { $script:state.Items[$pos].Value }
