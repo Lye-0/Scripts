@@ -8,8 +8,55 @@ foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object
 }
 if (-not $IsWindows) { throw 'Run the Windows edition tests in Windows pwsh.' }
 $manifest = Test-ModuleManifest -Path (Join-Path $root 'src/LastOutput/LastOutput.psd1') -ErrorAction Stop
-if ($manifest.Version -ne [version]'0.2.0') { throw 'FAIL: module version' }
+if ($manifest.Version -ne [version]'0.2.1') { throw 'FAIL: module version' }
 Write-Host 'PASS: module manifest'
+# Test the exact startup lookup with the real module discoverable on PSModulePath.
+. (Join-Path $root 'src/LastOutput/Private/Startup.ps1')
+$startupTemp = Join-Path ([IO.Path]::GetTempPath()) ('lo-startup-'+[guid]::NewGuid().ToString('N'))
+$previousModulePath = $env:PSModulePath
+try {
+    $fixture = Join-Path $startupTemp 'LastOutput/0.2.1'
+    $null = New-Item -ItemType Directory -Path $fixture -Force
+    Copy-Item -Path (Join-Path $root 'src/LastOutput/*') -Destination $fixture -Recurse -Force
+    $env:PSModulePath = $startupTemp + [IO.Path]::PathSeparator + $previousModulePath
+    if (Get-Module -Name LastOutput) { throw 'FAIL: startup test requires a fresh -NoProfile process' }
+    if (-not (Get-Module -ListAvailable -Name LastOutput | Where-Object ModuleBase -eq $fixture)) {
+        throw 'FAIL: startup fixture not discoverable'
+    }
+    # Check the real installed module without actually importing it. This reproduces
+    # the situation that triggered the original self-conflict at profile startup.
+    $startupResults = @(Get-LOStartupCommand last; Get-LOStartupCommand lo)
+    if (Get-Module -Name LastOutput) { throw 'FAIL: startup lookup autoloaded LastOutput' }
+    if ($startupResults | Where-Object ModuleName -eq 'LastOutput') { throw 'FAIL: startup lookup found its own unimported module' }
+    Write-Host 'PASS: installed LastOutput does not conflict or autoload'
+    # Only run the no-conflict assertion if the environment has no real last/lo.
+    if ($startupResults.Count -eq 0) {
+        Assert-LOStartupNamesAvailable
+        Write-Host 'PASS: startup name availability'
+    } else { Write-Host 'SKIP: startup name availability (real command present)' }
+    & {
+        function last { 'real existing function' }
+        Set-Alias -Name lo -Value Get-Location -Scope Local -Force
+        if (-not (Get-LOStartupCommand last | Where-Object CommandType -eq Function)) { throw 'FAIL: existing function not detected' }
+        if (-not (Get-LOStartupCommand lo | Where-Object CommandType -eq Alias)) { throw 'FAIL: existing alias not detected' }
+        $rejected = $false
+        try { Assert-LOStartupNamesAvailable } catch { $rejected = $_.Exception.Message -eq "Existing command 'last'." }
+        if (-not $rejected) { throw 'FAIL: real name conflict not rejected' }
+    }
+    Write-Host 'PASS: real function/alias conflicts detected'
+    if (-not (Get-LOStartupCommand cmd | Where-Object CommandType -eq Application)) { throw 'FAIL: native PATH lookup' }
+    Write-Host 'PASS: native application conflict lookup'
+    # Verify that the caller's autoload preference is not changed by the lookup.
+    & {
+        $PSModuleAutoLoadingPreference = 'All'
+        $null = Get-LOStartupCommand last
+        if ($PSModuleAutoLoadingPreference -ne 'All') { throw 'FAIL: autoload preference changed' }
+    }
+    Write-Host 'PASS: autoload preference preserved'
+} finally {
+    $env:PSModulePath = $previousModulePath
+    Remove-Item -LiteralPath $startupTemp -Recurse -Force -ErrorAction SilentlyContinue
+}
 $module=Import-Module (Join-Path $root 'src/LastOutput/LastOutput.psm1') -ArgumentList $true -PassThru -Force
 & $module {
     function Assert-LO($Condition,[string]$Name) { if (-not $Condition) { throw "FAIL: $Name" }; Write-Host "PASS: $Name" }
@@ -60,7 +107,7 @@ $sample="before`n# >>> PwshLastOutput managed block >>>`n& 'load.ps1'`n# <<< Pws
 if ((Remove-LOProfileBlock $sample) -cne "before`nafter`n") { throw 'FAIL: profile markers' }
 Write-Host 'PASS: profile markers'
 $pkg = Get-LOPackageInfo
-if ($pkg.Version -ne '0.2.0' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
+if ($pkg.Version -ne '0.2.1' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
 Write-Host 'PASS: package identity'
 if ((Get-LOInstallRoot) -ne (Join-Path (Split-Path -Parent $PROFILE.CurrentUserAllHosts) 'Modules/LastOutput')) { throw 'FAIL: module path' }
 Write-Host 'PASS: module path'

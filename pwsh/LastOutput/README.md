@@ -1,6 +1,6 @@
-# LastOutput 0.2.0
+# LastOutput 0.2.1
 
-直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。番号指定と Ctrl+X の選択メニューを実装した、Windows 向けの構成整理版です。
+直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。番号指定と Ctrl+X の選択メニューを実装した、Windows 向けの自己競合修正版です。
 
 **重要：この版は配布ファイルを作成・レビューした段階であり、PowerShell 実行環境での検証は未実施です。先に下記のテストを実行してください。外部コマンドの直接コンソール出力はベストエフォートで、すべてのコマンドを完全に捕捉できる保証はありません。**
 
@@ -39,7 +39,7 @@ pwsh -NoProfile -File ./tests/Run-Tests.ps1
 ./scripts/Install.ps1
 ```
 
-- モジュール本体だけを `$PROFILE.CurrentUserAllHosts` の親ディレクトリにある `Modules/LastOutput/0.2.0` にコピーします（通常は `Documents/PowerShell/Modules/LastOutput/0.2.0`）。
+- モジュール本体だけを `$PROFILE.CurrentUserAllHosts` の親ディレクトリにある `Modules/LastOutput/0.2.1` にコピーします（通常は `Documents/PowerShell/Modules/LastOutput/0.2.1`）。
 - 現在のホスト用のユーザープロファイル (`$PROFILE.CurrentUserCurrentHost`) の末尾に、管理対象の読み込みブロックを追加します。
 - 既存プロファイルがあれば変更前のコピーを隣に作成します。再実行してもブロックは重複しません。
 - すべてのユーザーホスト用プロファイルへの登録が必要な場合のみ `./scripts/Install.ps1 -AllHosts` を使用してください。別のホスト固有プロファイルから上書きされる可能性があります。
@@ -51,7 +51,20 @@ Get-Command lo
 Get-PSReadLineKeyHandler -Chord Ctrl+x
 ```
 
-`lo` が `last` のエイリアス、Ctrl+X が `LastOutput` と表示されることを確認します。別の `last` / `lo`、既存の `Out-Default` / `PSConsoleHostReadLine` の上書き、Ctrl+X のカスタム割り当てが存在するときは警告を出して有効化しません。非対話起動には原則読み込まれません。
+`lo` が `last` のエイリアス、Ctrl+X が `LastOutput` と表示されることを確認します。現在のセッションに存在する別の `last` / `lo`（PATH 上の外部コマンドを含む）、既存の `Out-Default` / `PSConsoleHostReadLine` の上書き、Ctrl+X のカスタム割り当てが存在するときは警告を出して有効化しません。非対話起動には原則読み込まれません。競合検査では未読み込みのモジュールを自動インポートしません。未読み込みの他モジュールとの将来的な名前競合は検出対象外です。
+
+### 0.2.0 から更新する場合
+
+新しいソースで上記のテストを行い、同じホストで `./scripts/Install.ps1` を再実行してください（以前 `-AllHosts` を使用した場合は今回も同じ指定）。管理ブロックが 0.2.1 のローダーを指すよう更新されます。開いている pwsh はすべて閉じ、新しいセッションで確認します。
+
+```powershell
+Get-Module LastOutput | Select-Object Name, Version, Path
+Get-PSReadLineKeyHandler -Chord Ctrl+x
+ls
+lo
+```
+
+0.2.0 はバージョン別ディレクトリに保持します。0.2.1 のアンインストーラーは旧版のファイルを削除しません。旧版を削除する場合は、他のホスト用プロファイルから参照されていないことを確認してから、旧バージョンのディレクトリだけを削除してください。
 
 ## 3. 使い方
 

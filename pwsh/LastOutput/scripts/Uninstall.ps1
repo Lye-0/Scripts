@@ -26,7 +26,7 @@ if (Test-Path -LiteralPath $profileDir -PathType Container) {
 if (-not $KeepFiles -and (Test-Path -LiteralPath $target)) {
     if (-not (Test-LOOwnedModule $target $pkg.Guid)) { throw "Refusing to remove an unknown module: $target" }
     # Remove known module files only, and empty directories. Leave unrelated files intact.
-    $known = @('LastOutput.psd1','LastOutput.psm1','Load-LastOutput.ps1','Private/Store.ps1','Private/Parser.ps1','Private/Capture.ps1','Private/Menu.ps1','Private/KeyBindings.ps1')
+    $known = @('LastOutput.psd1','LastOutput.psm1','Load-LastOutput.ps1','Private/Store.ps1','Private/Parser.ps1','Private/Capture.ps1','Private/Menu.ps1','Private/KeyBindings.ps1','Private/Startup.ps1')
     foreach ($name in $known) {
         $file = Join-Path $target $name
         if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force }

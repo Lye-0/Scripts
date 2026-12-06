@@ -1,7 +1,7 @@
 #Requires -Version 7.2
-# LastOutput 0.2.0 — Windows PowerShell 7 output completion
+# LastOutput 0.2.1 — Windows PowerShell 7 output completion
 param([bool]$TestMode = $false)
-if (-not $IsWindows) { throw 'LastOutput 0.2.0 is the Windows edition.' }
+if (-not $IsWindows) { throw 'LastOutput 0.2.1 is the Windows edition.' }
 foreach ($file in @('Store.ps1','Parser.ps1','Capture.ps1','Menu.ps1','KeyBindings.ps1')) {
     . (Join-Path $PSScriptRoot "Private/$file")
 }
