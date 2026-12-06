@@ -1,13 +1,13 @@
-name: pwsh-last-output
+name: LastOutput
 on:
   push:
     paths:
-      - 'pwsh/pwsh-last-output/**'
-      - '.github/workflows/pwsh-last-output.yml'
+      - 'pwsh/LastOutput/**'
+      - '.github/workflows/last-output.yml'
   pull_request:
     paths:
-      - 'pwsh/pwsh-last-output/**'
-      - '.github/workflows/pwsh-last-output.yml'
+      - 'pwsh/LastOutput/**'
+      - '.github/workflows/last-output.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,5 +18,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run noninteractive unit tests
         shell: pwsh
-        working-directory: pwsh/pwsh-last-output
+        working-directory: pwsh/LastOutput
         run: pwsh -NoProfile -File ./tests/Run-Tests.ps1

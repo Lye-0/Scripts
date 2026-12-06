@@ -1,4 +1,4 @@
-# Pwsh Last Output 0.2.0
+# LastOutput 0.2.0
 
 直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。番号指定と Ctrl+X の選択メニューを実装した、Windows 向けの構成整理版です。
 
@@ -170,7 +170,7 @@ Remove-Item -LiteralPath $demo -Recurse -Force
 
 ## 6. アンインストール
 
-インストールしたホストの pwsh で、開発リポジトリの `pwsh/pwsh-last-output` から実行します。
+インストールしたホストの pwsh で、開発リポジトリの `pwsh/LastOutput` から実行します。
 
 ```powershell
 ./scripts/Uninstall.ps1
