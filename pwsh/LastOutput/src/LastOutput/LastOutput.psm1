@@ -1,9 +1,22 @@
 #Requires -Version 7.2
-# LastOutput 0.2.3 — Windows PowerShell 7 output completion
+# LastOutput 0.2.4 — Windows PowerShell 7 output completion
 param([bool]$TestMode = $false)
-if (-not $IsWindows) { throw 'LastOutput 0.2.3 is the Windows edition.' }
+if (-not $IsWindows) { throw 'LastOutput 0.2.4 is the Windows edition.' }
 foreach ($file in @('Store.ps1','Parser.ps1','Capture.ps1','Menu.ps1','KeyBindings.ps1')) {
     . (Join-Path $PSScriptRoot "Private/$file")
+}
+
+# Save the module-bound implementation before importing PSReadLine in Enable-LO.
+# Its unique name cannot be overwritten by PSReadLine's exported host function.
+$script:LOHostReadLineHook = ${function:Invoke-LOHostReadLine}
+
+function Get-LOHostReadLineHook {
+    $hook = $script:LOHostReadLineHook
+    if ($hook -isnot [scriptblock] -or $hook.ToString() -notmatch 'Complete-LOCapture' -or
+        $hook.ToString() -notmatch 'state\.Pending\s*=\s*\$true') {
+        throw 'LastOutput private input hook is missing or invalid.'
+    }
+    $hook
 }
 
 function last {

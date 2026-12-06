@@ -8,14 +8,14 @@ foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object
 }
 if (-not $IsWindows) { throw 'Run the Windows edition tests in Windows pwsh.' }
 $manifest = Test-ModuleManifest -Path (Join-Path $root 'src/LastOutput/LastOutput.psd1') -ErrorAction Stop
-if ($manifest.Version -ne [version]'0.2.3') { throw 'FAIL: module version' }
+if ($manifest.Version -ne [version]'0.2.4') { throw 'FAIL: module version' }
 Write-Host 'PASS: module manifest'
 # Test the exact startup lookup with the real module discoverable on PSModulePath.
 . (Join-Path $root 'src/LastOutput/Private/Startup.ps1')
 $startupTemp = Join-Path ([IO.Path]::GetTempPath()) ('lo-startup-'+[guid]::NewGuid().ToString('N'))
 $previousModulePath = $env:PSModulePath
 try {
-    $fixture = Join-Path $startupTemp 'LastOutput/0.2.3'
+    $fixture = Join-Path $startupTemp 'LastOutput/0.2.4'
     $null = New-Item -ItemType Directory -Path $fixture -Force
     Copy-Item -Path (Join-Path $root 'src/LastOutput/*') -Destination $fixture -Recurse -Force
     $env:PSModulePath = $startupTemp + [IO.Path]::PathSeparator + $previousModulePath
@@ -81,6 +81,22 @@ try {
 $module=Import-Module (Join-Path $root 'src/LastOutput/LastOutput.psm1') -ArgumentList $true -PassThru -Force
 & $module {
     function Assert-LO($Condition,[string]$Name) { if (-not $Condition) { throw "FAIL: $Name" }; Write-Host "PASS: $Name" }
+    # Reproduce a same-name PSReadLine function in the module scope. The exact
+    # hook resolver used by the profile loader must still return our own code.
+    $privateHook = Get-LOHostReadLineHook
+    Assert-LO ($privateHook -is [scriptblock] -and $privateHook.ToString() -match 'Complete-LOCapture') 'private host hook identity'
+    & {
+        function PSConsoleHostReadLine { 'stock host function simulation' }
+        $resolvedHook = Get-LOHostReadLineHook
+        Assert-LO ([object]::ReferenceEquals($privateHook,$resolvedHook)) 'stock name cannot replace private host hook'
+    }
+    $savedHook = $script:LOHostReadLineHook
+    try {
+        $script:LOHostReadLineHook = { 'stock host function simulation' }
+        $rejected = $false
+        try { $null = Get-LOHostReadLineHook } catch { $rejected = $_.Exception.Message -like '*private input hook*' }
+        Assert-LO $rejected 'invalid host hook rejected before global registration'
+    } finally { $script:LOHostReadLineHook = $savedHook }
     $script:state.Items=@(New-LOCandidates @('README.md  experiments','pyproject.toml','uv.lock'))
     Assert-LO ($script:state.Items.Count -eq 4) 'whitespace split'
     Assert-LO ((last 2) -ceq 'experiments') 'one-based index'
@@ -150,7 +166,7 @@ $sample="before`n# >>> PwshLastOutput managed block >>>`n& 'load.ps1'`n# <<< Pws
 if ((Remove-LOProfileBlock $sample) -cne "before`nafter`n") { throw 'FAIL: profile markers' }
 Write-Host 'PASS: profile markers'
 $pkg = Get-LOPackageInfo
-if ($pkg.Version -ne '0.2.3' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
+if ($pkg.Version -ne '0.2.4' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
 Write-Host 'PASS: package identity'
 if ((Get-LOInstallRoot) -ne (Join-Path (Split-Path -Parent $PROFILE.CurrentUserAllHosts) 'Modules/LastOutput')) { throw 'FAIL: module path' }
 Write-Host 'PASS: module path'

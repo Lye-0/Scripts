@@ -75,7 +75,7 @@ function Complete-LOCapture {
 
 # PSReadLine's standard host function uses the same public ReadLine overload.
 # Finish capture before reading the next line, then arm capture after accepting it.
-function PSConsoleHostReadLine {
+function Invoke-LOHostReadLine {
     [System.Diagnostics.DebuggerHidden()]
     param()
     $lastRunStatus = $?

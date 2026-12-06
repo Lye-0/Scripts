@@ -1,4 +1,4 @@
-# LastOutput 0.2.3
+# LastOutput 0.2.4
 
 直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。番号指定と Ctrl+X の選択メニューを実装した、Windows 向けの入力フック・選択機能修正版です。
 
@@ -39,7 +39,7 @@ pwsh -NoProfile -File ./tests/Run-Tests.ps1
 ./scripts/Install.ps1
 ```
 
-- モジュール本体だけを `$PROFILE.CurrentUserAllHosts` の親ディレクトリにある `Modules/LastOutput/0.2.3` にコピーします（通常は `Documents/PowerShell/Modules/LastOutput/0.2.3`）。
+- モジュール本体だけを `$PROFILE.CurrentUserAllHosts` の親ディレクトリにある `Modules/LastOutput/0.2.4` にコピーします（通常は `Documents/PowerShell/Modules/LastOutput/0.2.4`）。
 - 現在のホスト用のユーザープロファイル (`$PROFILE.CurrentUserCurrentHost`) の末尾に、管理対象の読み込みブロックを追加します。
 - 既存プロファイルがあれば変更前のコピーを隣に作成します。再実行してもブロックは重複しません。
 - すべてのユーザーホスト用プロファイルへの登録が必要な場合のみ `./scripts/Install.ps1 -AllHosts` を使用してください。別のホスト固有プロファイルから上書きされる可能性があります。
@@ -55,7 +55,7 @@ Get-PSReadLineKeyHandler -Chord Ctrl+x
 
 ### 0.2.0 / 0.2.1 / 0.2.2 から更新する場合
 
-新しいソースで上記のテストを行い、同じホストで `./scripts/Install.ps1` を再実行してください（以前 `-AllHosts` を使用した場合は今回も同じ指定）。管理ブロックが 0.2.3 のローダーを指すよう更新されます。開いている pwsh はすべて閉じ、新しいセッションで確認します。
+新しいソースで上記のテストを行い、同じホストで `./scripts/Install.ps1` を再実行してください（以前 `-AllHosts` を使用した場合は今回も同じ指定）。管理ブロックが 0.2.4 のローダーを指すよう更新されます。開いている pwsh はすべて閉じ、新しいセッションで確認します。
 
 ```powershell
 Get-Module LastOutput | Select-Object Name, Version, Path
@@ -64,7 +64,7 @@ ls
 lo -List
 ```
 
-既にインストール済みの旧版はバージョン別ディレクトリに保持します。0.2.3 のアンインストーラーは旧版のファイルを削除しません。旧版を削除する場合は、他のホスト用プロファイルから参照されていないことを確認してから、旧バージョンのディレクトリだけを削除してください。
+既にインストール済みの旧版はバージョン別ディレクトリに保持します。0.2.4 のアンインストーラーは旧版のファイルを削除しません。旧版を削除する場合は、他のホスト用プロファイルから参照されていないことを確認してから、旧バージョンのディレクトリだけを削除してください。
 
 ## 3. 使い方
 
@@ -127,7 +127,7 @@ cd (last)
 
 候補1件なら値を直接返し、複数件なら選択メニューを開きます。この場合は既にコマンドを実行しているため、メニューの Enter で選んだ値を外側のコマンドに渡します。候補が0件、Esc/Ctrl+Xでキャンセル、端末がメニュー非対応の場合は例外を発生させます。空の値を返して `cd` がホームへ移動することを防ぐ設計です。一覧表示は `last -List` / `lo -List` に変更しました。`-List` は表示専用なので引数の取得には使わないでください。
 
-起動時は入力フックをグローバルスコープへ明示登録します。PSConsoleHostReadLine はモジュールの公開コマンドではなく内部フックとして扱います。`Remove-Module LastOutput` 時は自分のフック・Ctrl+X が残っている場合に限り元の状態を復元する設計です。端末を開き直す方法が確実です。
+起動時は入力フックをグローバルスコープへ明示登録します。内部実装は `Invoke-LOHostReadLine` とし、PSReadLine 標準の `PSConsoleHostReadLine` と名前を分離します。モジュール初期化時に保持した ScriptBlock を検証してから、グローバルの `PSConsoleHostReadLine` に設定します。`Remove-Module LastOutput` 時は自分のフック・Ctrl+X が残っている場合に限り元の状態を復元する設計です。端末を開き直す方法が確実です。
 
 ## 4. 対応範囲とデータの扱い
 
@@ -209,3 +209,15 @@ Remove-Item -LiteralPath $demo -Recurse -Force
 PowerShell の内部出力と PSReadLine の拡張点を利用するため、モジュールのバージョンやホストによって挙動が変わる可能性があります。とくに直接出力、エラー/警告/進捗、対話型CLI、プロンプトでの `$?`、コンソール描画、プロファイル共存は実機確認が必要です。別の `Out-Default` や `PSConsoleHostReadLine` を使っている場合は自動で上書きしません。
 
 参考: [Out-Default](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/out-default), [PSReadLine functions](https://learn.microsoft.com/powershell/module/psreadline/about/about_psreadline_functions), [PowerShell NativeCommandProcessor](https://github.com/PowerShell/PowerShell/blob/master/src/System.Management.Automation/engine/NativeCommandProcessor.cs)
+
+
+### 0.2.4 起動フックの確認
+
+新しい pwsh で次を実行し、`True` と表示されることを確認してください。
+
+```powershell
+Get-Module LastOutput
+(Get-Command PSConsoleHostReadLine).ScriptBlock.ToString() -match 'Complete-LOCapture'
+```
+
+その後 `ls` → `last -List`、`ls` → `cd (last 1)`、`ls` → Ctrl+X、`ls` → `cd (last)` と Esc の順に確認してください。v0.2.3 の手動修正を行ったセッションは閉じ、再起動してください。

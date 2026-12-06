@@ -32,10 +32,18 @@ try {
             param($original)
             if (-not $script:state.Active) { throw 'LastOutput is not active.' }
             $script:state.OriginalReadLine = $original
-            $script:state.ReadLineHook = (Get-Command PSConsoleHostReadLine -CommandType Function).ScriptBlock
+            $script:state.ReadLineHook = Get-LOHostReadLineHook
             $script:state.ReadLineHook
         } $loOriginal
+        # Validate before touching the actual host function; never install an empty or stock hook.
+        if ($loHook -isnot [scriptblock] -or $loHook.ToString() -notmatch 'Complete-LOCapture') {
+            throw 'Invalid LastOutput input hook; refusing to replace PSReadLine.'
+        }
         Set-Item -Path Function:global:PSConsoleHostReadLine -Value $loHook -Force -ErrorAction Stop
+        $loCurrent = Get-Item -Path Function:global:PSConsoleHostReadLine -ErrorAction Stop
+        if ($loCurrent.ScriptBlock.ToString() -cne $loHook.ToString()) {
+            throw 'LastOutput input hook was not installed in global scope.'
+        }
     } catch {
         Remove-Module -ModuleInfo $loModule -ErrorAction SilentlyContinue
         throw
