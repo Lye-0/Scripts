@@ -28,7 +28,42 @@ else
     PROMPT_COMMAND=(__lastoutput_prompt "${PROMPT_COMMAND-}")
 fi
 lo() {
-    "$LASTOUTPUT_PYTHON" "$LASTOUTPUT_CLIENT" client "$@"
+    local -a __lo_selectors=() __lo_targets=()
+    # An initial selector followed by a command executes in this shell.
+    # With no command, retain the original client/output interface.
+    case ${1-} in
+        -Pick|--pick|-All|--all)
+            __lo_selectors=("$1")
+            shift
+            ;;
+        *)
+            while [[ ${1-} =~ ^-?[0-9]+(,-?[0-9]+)*$ ]]; do
+                __lo_selectors+=("$1")
+                shift
+            done
+            ;;
+    esac
+    if (( ${#__lo_selectors[@]} == 0 || $# == 0 )); then
+        "$LASTOUTPUT_PYTHON" "$LASTOUTPUT_CLIENT" client "${__lo_selectors[@]}" "$@"
+        return $?
+    fi
+    # Optional separator for an otherwise ambiguous command name.
+    if [[ $1 == -- ]]; then shift; fi
+    if (( $# == 0 )); then
+        printf 'LastOutput: missing command after --\n' >&2
+        return 1
+    fi
+    # NUL-delimited argv, plus an empty completion record. No eval, word
+    # splitting, or command substitution. The client validates every index
+    # before writing; cancellation/error produces no completion record.
+    mapfile -d '' -t __lo_targets < <(
+        "$LASTOUTPUT_PYTHON" "$LASTOUTPUT_CLIENT" client --args0 "${__lo_selectors[@]}"
+    ) || return 1
+    if (( ${#__lo_targets[@]} < 2 )) || [[ -n ${__lo_targets[-1]} ]]; then
+        return 1
+    fi
+    unset '__lo_targets[-1]'
+    "$@" "${__lo_targets[@]}"
 }
 __lastoutput_insert() {
     local before after selected quoted

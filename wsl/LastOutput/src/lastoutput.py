@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LastOutput 0.2.0: Bash PTY proxy and candidate client (Linux)."""
+"""LastOutput 0.2.1: Bash PTY proxy and candidate client (Linux)."""
 import errno
 import fcntl
 import json
@@ -19,7 +19,7 @@ import termios
 import tty
 import unicodedata
 
-VERSION = '0.2.0'
+VERSION = '0.2.1'
 MAX_BYTES = 512 * 1024
 MAX_ITEMS = 5000
 MAX_REQUEST = 4 * 1024 * 1024
@@ -384,7 +384,48 @@ def choose(snapshot):
             os.close(fd)
 
 
+# Accept PowerShell-style option names alongside the original Bash flags.
+OPTION_ALIASES = {'-List': '--list', '-All': '--all', '-Raw': '--raw',
+                  '-Status': '--status', '-Clear': '--clear', '-Files': '--files',
+                  '-Pick': '--pick'}
+
+
+def select_items(snapshot, args):
+    items = snapshot['items']
+    if args == ['--all']:
+        return items
+    if not args or args in (['--pick'], ['--insert']):
+        value = choose(snapshot)
+        return [] if value is None else [value]
+    indices = []
+    for arg in args:
+        for part in arg.split(','):
+            if re.fullmatch(r'-?[0-9]+', part) is None:
+                raise ValueError('usage: lo [number ... | --list | --all | --pick | --raw | --status | --clear | --files [directory]]')
+            n = int(part)
+            if n == 0 or not -len(items) <= n <= len(items):
+                raise ValueError(f'candidate number out of range: {n}')
+            indices.append(n-1 if n > 0 else n)
+    return [items[n] for n in indices]
+
+
 def client(args):
+    args0 = bool(args and args[0] == '--args0')
+    if args0:
+        args = args[1:]
+    if args:
+        args = [OPTION_ALIASES.get(args[0], args[0]), *args[1:]]
+    if args0:
+        # Only selectors are valid in the argv protocol. The trailing NUL
+        # record confirms all arguments were transmitted successfully.
+        snapshot = request('get', preserve=True)
+        values = select_items(snapshot, args)
+        if not values:
+            return 1
+        if any(not v or '\0' in v for v in values):
+            raise ValueError('invalid argument value')
+        sys.stdout.buffer.write(b''.join(v.encode('utf-8') + b'\0' for v in values) + b'\0')
+        return 0
     if args == ['--clear']:
         request('clear')
         return 0
@@ -396,32 +437,18 @@ def client(args):
         args = ['--list']
     else:
         snapshot = request('get', preserve=args != ['--insert'])
-    items = snapshot['items']
     if args == ['--list']:
         for i, label in enumerate(snapshot['labels'], 1):
             print(f'{i}. {visible(label)}')
     elif args == ['--status']:
-        print(f"source={snapshot['source']} count={len(items)} truncated={snapshot['truncated']}")
+        print(f"source={snapshot['source']} count={len(snapshot['items'])} truncated={snapshot['truncated']}")
     elif args == ['--raw']:
         sys.stdout.write(snapshot['raw'])
-    elif args == ['--all']:
-        print('\n'.join(items)) if items else None
-    elif not args or args == ['--insert']:
-        value = choose(snapshot)
-        if value is None:
-            return 1
-        print(value)
     else:
-        indices = []
-        for arg in args:
-            for part in arg.split(','):
-                if re.fullmatch(r'-?[0-9]+', part) is None:
-                    raise ValueError('usage: lo [number ... | --list | --all | --raw | --status | --clear | --files [directory]]')
-                n = int(part)
-                if n == 0 or not -len(items) <= n <= len(items):
-                    raise ValueError(f'candidate number out of range: {n}')
-                indices.append(n-1 if n > 0 else n)
-        print('\n'.join(items[n] for n in indices))
+        values = select_items(snapshot, args)
+        if not values:
+            return 0 if args == ['--all'] else 1
+        print('\n'.join(values))
     return 0
 
 
