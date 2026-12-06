@@ -8,14 +8,14 @@ foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object
 }
 if (-not $IsWindows) { throw 'Run the Windows edition tests in Windows pwsh.' }
 $manifest = Test-ModuleManifest -Path (Join-Path $root 'src/LastOutput/LastOutput.psd1') -ErrorAction Stop
-if ($manifest.Version -ne [version]'0.2.7') { throw 'FAIL: module version' }
+if ($manifest.Version -ne [version]'0.2.8') { throw 'FAIL: module version' }
 Write-Host 'PASS: module manifest'
 # Test the exact startup lookup with the real module discoverable on PSModulePath.
 . (Join-Path $root 'src/LastOutput/Private/Startup.ps1')
 $startupTemp = Join-Path ([IO.Path]::GetTempPath()) ('lo-startup-'+[guid]::NewGuid().ToString('N'))
 $previousModulePath = $env:PSModulePath
 try {
-    $fixture = Join-Path $startupTemp 'LastOutput/0.2.7'
+    $fixture = Join-Path $startupTemp 'LastOutput/0.2.8'
     $null = New-Item -ItemType Directory -Path $fixture -Force
     Copy-Item -Path (Join-Path $root 'src/LastOutput/*') -Destination $fixture -Recurse -Force
     $env:PSModulePath = $startupTemp + [IO.Path]::PathSeparator + $previousModulePath
@@ -225,6 +225,95 @@ $module=Import-Module (Join-Path $root 'src/LastOutput/LastOutput.psm1') -Argume
             Assert-LO ($candidate.Count -eq 1 -and $candidate[0].Value -ceq 'My Project') 'file object with spaces'
         } finally { Pop-Location }
     } finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+    # Exercise the public dispatcher through the same alias used interactively.
+    Set-Alias -Name lo -Value last -Scope Local
+    function LOTestArgumentEcho { foreach ($arg in $args) { $arg } }
+    $oldItems = $script:state.Items
+    $oldPreserve = $script:state.Preserve
+    $originalMenu = (Get-Command Select-LOMenu -CommandType Function).ScriptBlock
+    $execTemp = Join-Path ([IO.Path]::GetTempPath()) ('lo-exec-'+[guid]::NewGuid().ToString('N'))
+    try {
+        $null = New-Item -ItemType Directory -Path $execTemp
+        Push-Location $execTemp
+        try {
+            $folder = New-Item -ItemType Directory -Path 'My Project'
+            $other = New-Item -ItemType Directory -Path 'Other'
+            $script:state.Items = @(New-LOCandidates @($folder,$other))
+            Assert-LO ((lo 1) -ceq 'My Project') 'legacy alias retrieval'
+            Assert-LO ((lo -Index 1) -ceq 'My Project') 'explicit index retrieval'
+            cd (lo 1)
+            Assert-LO ((Get-Location).Path -ceq $folder.FullName) 'legacy nested cd'
+            Set-Location -LiteralPath $execTemp
+            lo 1 cd
+            Assert-LO ((Get-Location).Path -ceq $folder.FullName) 'lo 1 cd changes current location'
+            Set-Location -LiteralPath $execTemp
+            lo -1 cd
+            Assert-LO ((Get-Location).Path -ceq $other.FullName) 'negative index command execution'
+            Set-Location -LiteralPath $execTemp
+            $script:state.Items = @(New-LOCandidates @($folder))
+            lo cd
+            Assert-LO ((Get-Location).Path -ceq $folder.FullName) 'lo cd single candidate'
+            # The same file object, captured from a different cwd, must be absolute.
+            $script:state.Items = @(New-LOCandidates @($other))
+            lo 1 cd
+            Assert-LO ((Get-Location).Path -ceq $other.FullName) 'lo cd absolute path outside current directory'
+            Set-Location -LiteralPath $execTemp
+            $script:state.Items = @(New-LOCandidates @($folder,$other))
+            Set-Item Function:script:Select-LOMenu -Value { $script:state.Items[1].Value }
+            lo cd
+            Assert-LO ((Get-Location).Path -ceq $other.FullName) 'lo cd selects from multiple candidates'
+            Set-Location -LiteralPath $execTemp
+            lo -Pick cd
+            Assert-LO ((Get-Location).Path -ceq $other.FullName) 'explicit pick command execution'
+            Set-Location -LiteralPath $execTemp
+            Set-Item Function:script:Select-LOMenu -Value { return }
+            $failed = $false
+            try { lo cd } catch { $failed = $_.Exception.Message -like '*selection cancelled*' }
+            Assert-LO ($failed -and $script:state.Preserve -and (Get-Location).Path -ceq $execTemp) 'cancel prevents command execution'
+            $failed = $false
+            try { lo 1,99 cd } catch { $failed = $_.Exception.Message -like '*out of range*' }
+            Assert-LO ($failed -and (Get-Location).Path -ceq $execTemp) 'invalid index prevents command execution'
+            $script:state.Items = @()
+            foreach ($call in @({ lo cd }, { lo -All cd })) {
+                $failed = $false
+                try { & $call } catch { $failed = $_.Exception.Message -like '*No captured output*' }
+                Assert-LO ($failed -and (Get-Location).Path -ceq $execTemp) 'empty selection prevents command execution'
+            }
+            $payload = '$(throw "must not run"); #'
+            $script:state.Items = @(
+                [pscustomobject]@{ Label='first'; Value='My Project' },
+                [pscustomobject]@{ Label='second'; Value='Other' },
+                [pscustomobject]@{ Label='third'; Value=$payload }
+            )
+            $actual = @(lo 1,3 LOTestArgumentEcho 'prefix argument')
+            Assert-LO ($actual.Count -eq 3 -and $actual[0] -ceq 'prefix argument' -and $actual[1] -ceq 'My Project' -and $actual[2] -ceq $payload) 'multiple literal arguments appended without evaluation'
+            $actual = @(lo (1..3) LOTestArgumentEcho)
+            Assert-LO ($actual.Count -eq 3 -and $actual[2] -ceq $payload) 'range execution'
+            $actual = @(lo -All LOTestArgumentEcho)
+            Assert-LO ($actual.Count -eq 3 -and $actual[0] -ceq 'My Project') 'all execution'
+            $failed = $false
+            try { lo -List LOTestArgumentEcho } catch { $failed = $_.Exception.Message -like '*does not accept*' }
+            Assert-LO $failed 'management options reject command arguments'
+            # Native executable forwarding via the current pwsh binary. No shell
+            # command string is constructed; the temporary script emits argv.
+            $probeScript = Join-Path $execTemp 'argv.ps1'
+            Set-Content -LiteralPath $probeScript -Value '$args | ForEach-Object { $_ }'
+            $exe = (Get-Process -Id $PID).Path
+            $nativeArgs = @(lo 1,2 $exe -NoProfile -File $probeScript 'prefix argument')
+            Assert-LO ($nativeArgs.Count -eq 3 -and $nativeArgs[0] -ceq 'prefix argument' -and $nativeArgs[1] -ceq 'My Project' -and $nativeArgs[2] -ceq 'Other') 'native positional and option forwarding'
+            $script:state.Pending = $true
+            $script:state.Preserve = Test-LOManagementLine 'lo 1 LOTestArgumentEcho'
+            $oldExecItems = $script:state.Items
+            lo 1 LOTestArgumentEcho | ForEach-Object { Add-LOObject $_ }
+            Complete-LOCapture
+            Assert-LO ([object]::ReferenceEquals($oldExecItems,$script:state.Items)) 'direct lo execution preserves capture'
+        } finally { Pop-Location }
+    } finally {
+        Set-Item Function:script:Select-LOMenu -Value $originalMenu
+        $script:state.Items = $oldItems
+        $script:state.Preserve = $oldPreserve
+        Remove-Item -LiteralPath $execTemp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     $script:state.Pending=$true; $script:state.Preserve=$false; $script:state.Start=$null
     $script:state.Objects.Clear(); Add-LOObject 'one two'; Add-LOObject 'three'
     Complete-LOCapture
@@ -242,7 +331,7 @@ $sample="before`n# >>> PwshLastOutput managed block >>>`n& 'load.ps1'`n# <<< Pws
 if ((Remove-LOProfileBlock $sample) -cne "before`nafter`n") { throw 'FAIL: profile markers' }
 Write-Host 'PASS: profile markers'
 $pkg = Get-LOPackageInfo
-if ($pkg.Version -ne '0.2.7' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
+if ($pkg.Version -ne '0.2.8' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
 Write-Host 'PASS: package identity'
 if ((Get-LOInstallRoot) -ne (Join-Path (Split-Path -Parent $PROFILE.CurrentUserAllHosts) 'Modules/LastOutput')) { throw 'FAIL: module path' }
 Write-Host 'PASS: module path'

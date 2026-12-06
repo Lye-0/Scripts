@@ -1,7 +1,7 @@
 #Requires -Version 7.2
-# LastOutput 0.2.7 — Windows PowerShell 7 output completion
+# LastOutput 0.2.8 — Windows PowerShell 7 output completion
 param([bool]$TestMode = $false)
-if (-not $IsWindows) { throw 'LastOutput 0.2.7 is the Windows edition.' }
+if (-not $IsWindows) { throw 'LastOutput 0.2.8 is the Windows edition.' }
 foreach ($file in @('Store.ps1','Parser.ps1','Capture.ps1','Menu.ps1','KeyBindings.ps1')) {
     . (Join-Path $PSScriptRoot "Private/$file")
 }
@@ -19,7 +19,7 @@ function Get-LOHostReadLineHook {
     $hook
 }
 
-function last {
+function Get-LOSelection {
     [CmdletBinding(DefaultParameterSetName='Index')]
     param(
         [Parameter(Position=0,ParameterSetName='Index')][ValidateNotNullOrEmpty()][int[]]$Index,
@@ -72,6 +72,75 @@ function last {
         $resolved.Add($pos)
     }
     foreach ($pos in $resolved) { $script:state.Items[$pos].Value }
+}
+
+# Keep argument selection in Get-LOSelection. The public function is deliberately
+# a simple function: unknown option tokens can be forwarded to native commands
+# without letting the advanced parameter binder consume them as our options.
+function last {
+    $arguments = @($args)
+    $selection = @{}
+    $offset = 0
+    $management = $false
+    try {
+        if ($arguments.Count -gt 0) {
+            $first = $arguments[0]
+            if ($first -is [string] -and $first -in @('-List','-Raw','-Status','-Clear')) {
+                $management = $true
+                if ($arguments.Count -ne 1) { throw "$first does not accept a command or additional arguments." }
+                $selection[$first.Substring(1)] = $true
+                $offset = 1
+            } elseif ($first -is [string] -and $first -eq '-All') {
+                $selection.All = $true
+                $offset = 1
+            } elseif ($first -is [string] -and $first -eq '-Pick') {
+                $offset = 1
+            } elseif ($first -is [string] -and $first -eq '-Index') {
+                if ($arguments.Count -lt 2) { throw '-Index requires at least one index.' }
+                $selection.Index = [int[]]$arguments[1]
+                if ($selection.Index.Count -eq 0) { throw '-Index requires at least one index.' }
+                $offset = 2
+            } elseif ($first -is [array] -or $first -is [ValueType] -or
+                      ($first -is [string] -and $first -match '^[+-]?\d+$')) {
+                $indices = [System.Collections.Generic.List[int]]::new()
+                foreach ($n in @($first)) {
+                    $number = 0
+                    if ($null -eq $n -or -not [int]::TryParse([string]$n, [ref]$number)) {
+                        throw "Invalid candidate index: $n"
+                    }
+                    $indices.Add($number)
+                }
+                if ($indices.Count -eq 0) { throw 'At least one candidate index is required.' }
+                $selection.Index = $indices.ToArray()
+                $offset = 1
+            } elseif ($first -isnot [string] -or [string]::IsNullOrWhiteSpace($first) -or $first.StartsWith('-')) {
+                throw "Invalid LastOutput argument: $first"
+            }
+        }
+        if ($offset -eq $arguments.Count) {
+            # Stream raw objects directly: do not accidentally enumerate a raw array.
+            Get-LOSelection @selection
+            return
+        }
+        $command = $arguments[$offset]
+        if ($management -or $command -isnot [string] -or [string]::IsNullOrWhiteSpace($command) -or $command.StartsWith('-')) {
+            throw 'Specify a command name after the selection.'
+        }
+        # Resolve every candidate before invoking anything. Never execute a
+        # command after empty selection, invalid index, or menu cancellation.
+        $selectedValues = @(Get-LOSelection @selection)
+        if ($selectedValues.Count -eq 0) { throw 'No captured output. Run a command first.' }
+        $commandArgs = @()
+        for ($i = $offset + 1; $i -lt $arguments.Count; $i++) {
+            $commandArgs += ,$arguments[$i]
+        }
+    } catch {
+        $script:state.Preserve = $true
+        throw
+    }
+    # The call operator invokes a command directly. Values are arguments, not
+    # PowerShell source. No eval, extra shell, or input hook is required.
+    & $command @commandArgs @selectedValues
 }
 
 # Tests can import with -ArgumentList $true to exercise internals without interactive hooks.

@@ -6,7 +6,7 @@
 
 | ツール | 対象環境 | 機能 | 導入・操作方法 |
 |---|---|---|---|
-| LastOutput | Windows / PowerShell 7 | 直前の出力を再利用（Alt + O） | [README](./pwsh/LastOutput/README.md) |
+| LastOutput | Windows / PowerShell 7 | 直前の出力を再利用（Alt + O / `cd (lo 1)` / `lo 1 cd`） | [README](./pwsh/LastOutput/README.md) |
 | LastOutput | WSL / Bash | 直前の出力を再利用（Alt + O / `lo cd` / `lo 1 cd`） | [README](./wsl/LastOutput/README.md) |
 
 ## ディレクトリ構成
@@ -48,7 +48,7 @@ feat(LastOutput): 出力補完機能を追加
 ### バージョンタグの例
 
 ```text
-LastOutput/v0.2.7
+LastOutput/v0.2.8
 wsl/LastOutput/v0.2.3
 ```
 

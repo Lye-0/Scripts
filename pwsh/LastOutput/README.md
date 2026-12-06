@@ -1,10 +1,11 @@
-# LastOutput 0.2.7
+# LastOutput 0.2.8
 
 直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。
 
 ```powershell
 ls
 cd (lo)
+# または: lo cd
 ```
 
 ## 対象環境
@@ -17,7 +18,7 @@ cd (lo)
 - ConsoleHost / Windows Terminal / VS Code 統合ターミナル（VT / ANSI 対応）
 
 管理者権限・追加パッケージ・Vim のインストールは不要です。
-WSL 内の Linux 版 pwsh は [WSL 版](../../wsl/LastOutput/README.md) を使用してください。
+WSL の Bash では [WSL 版](../../wsl/LastOutput/README.md) を使用してください。
 
 </details>
 
@@ -81,7 +82,7 @@ Get-Module LastOutput
 Get-PSReadLineKeyHandler -Chord Alt+o
 ```
 
-バージョンが `0.2.7`、Alt + O の機能が `LastOutput` であることを確認してください。
+バージョンが `0.2.8`、Alt + O の機能が `LastOutput` であることを確認してください。
 
 <details>
 <summary>インストールオプション・注意事項</summary>
@@ -103,7 +104,7 @@ Get-PSReadLineKeyHandler -Chord Alt+o
 ### モジュール
 
 ```text
-~/Documents/PowerShell/Modules/LastOutput/0.2.7/
+~/Documents/PowerShell/Modules/LastOutput/0.2.8/
 ```
 
 ### プロファイル
@@ -119,7 +120,7 @@ Documents/PowerShell/
 ├── Microsoft.PowerShell_profile.ps1
 └── Modules/
     └── LastOutput/
-        └── 0.2.7/
+        └── 0.2.8/
             ├── LastOutput.psd1
             ├── LastOutput.psm1
             ├── Load-LastOutput.ps1
@@ -136,6 +137,7 @@ Documents/PowerShell/
 ls
 lo -List
 cd (lo 2)
+# または: lo 2 cd
 ```
 
 ### B. 選択メニュー
@@ -143,6 +145,7 @@ cd (lo 2)
 ```powershell
 ls
 cd (lo)
+# または: lo cd
 ```
 
 候補が1件なら直接取得し、複数件なら選択メニューを表示します。
@@ -186,26 +189,43 @@ Ctrl + X は標準の切り取り操作のままです。
 | `lo -Raw` | 分割前の出力 |
 | `lo -Status` | 取得状況 |
 | `lo -Clear` | 候補を消去 |
+| `lo cd` | 選択した候補で移動 |
+| `lo 2 cd` | 2番目の候補で移動 |
+| `lo -Pick cd` | 選択して実行（明示指定） |
+| `lo 1,3 code` | 複数候補で実行 |
+| `lo (1..3) code` | 範囲指定で実行 |
+| `lo -All code` | 全候補で実行 |
 
 ### 使用例
 
 ```powershell
 # ディレクトリの移動
 ls
-cd (lo)
+lo cd
 
 # 親ディレクトリ内の項目へ移動
 ls ../
-cd (lo)
+lo 1 cd
 
 # VS Code で複数ファイルを開く
 ls
-code (lo 1,3)
+lo 1,3 code
 
-# ファイルの内容を表示
-ls
-cat (lo)
+# Git ブランチ切り替え（候補を取得済みの場合）
+lo 2 git switch
 ```
+
+<details>
+<summary>コマンド実行の仕様・注意事項</summary>
+
+- 従来の `cd (lo 1)` と、新しい `lo 1 cd` の両方に対応。
+- `lo [候補指定] コマンド [引数...]` の末尾に候補を個別の引数として渡す。
+- 0件・不正番号・キャンセル時はコマンドを実行しない。
+- `lo` から直接実行した場合、従来の管理コマンドと同様に元の候補を保持する。
+- コマンドレットの名前付きパラメーター、配列として受け取るパラメーター、呼び出し元のローカル関数などには制約がある。必要なら `Set-Location -LiteralPath (lo 1)` のような従来の構文を使用する。
+- 候補はコードとして再解釈しないが、ワイルドカードや外部 CLI のオプション解釈は対象コマンドの仕様に従う。
+
+</details>
 
 <details>
 <summary>候補の取得・選択ルール</summary>
