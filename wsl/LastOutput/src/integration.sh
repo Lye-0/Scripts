@@ -43,6 +43,19 @@ lo() {
             done
             ;;
     esac
+    # A command without a selector means pick one candidate. Keep client
+    # options, malformed indices, and bare lo on the original interface.
+    if (( ${#__lo_selectors[@]} == 0 && $# > 0 )); then
+        case $1 in
+            --) __lo_selectors=(-Pick) ;;
+            -*) ;;
+            *)
+                case $(type -t -- "$1") in
+                    builtin|function|file) __lo_selectors=(-Pick) ;;
+                esac
+                ;;
+        esac
+    fi
     if (( ${#__lo_selectors[@]} == 0 || $# == 0 )); then
         "$LASTOUTPUT_PYTHON" "$LASTOUTPUT_CLIENT" client "${__lo_selectors[@]}" "$@"
         return $?

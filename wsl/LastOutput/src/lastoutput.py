@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LastOutput 0.2.2: Bash PTY proxy and candidate client (Linux)."""
+"""LastOutput 0.2.3: Bash PTY proxy and candidate client (Linux)."""
 import errno
 import fcntl
 import json
@@ -19,7 +19,7 @@ import termios
 import tty
 import unicodedata
 
-VERSION = '0.2.2'
+VERSION = '0.2.3'
 MAX_BYTES = 512 * 1024
 MAX_ITEMS = 5000
 MAX_REQUEST = 4 * 1024 * 1024
