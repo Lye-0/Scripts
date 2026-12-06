@@ -1,27 +1,22 @@
-# LastOutput 0.1.1 — WSL版
+# LastOutput 0.2.0 — WSL / Bash
 
-直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。
+直前のコマンドの出力を次のコマンドの引数として再利用する Bash 用ツールです。PowerShell は不要です。
 
-```powershell
-gci
-cd (lo)
+```bash
+ls
+# cd と空白を入力し、Alt + O で候補を選択
 ```
-
-> [!NOTE]
-> WSL 内の Linux 版 `pwsh` が対象です（Bash・Zsh は対象外）。
-> WSL 実機での動作確認は未実施です。
 
 ## 対象環境
 
 <details>
 <summary>詳細を表示</summary>
 
-- WSL（Ubuntu / Debian など）
-- Linux 版 PowerShell 7.2 以降
-- PSReadLine（Emacs または Windows 編集モード）
-- ConsoleHost / VT・ANSI 対応ターミナル
-
-sudo・追加パッケージ・Vim のインストールは不要です（pwsh は別途必要）。
+- WSL 2 などの Linux、Bash 5.1 以降、Python 3.10 以降（標準ライブラリのみ）
+- UTF-8 / VT・ANSI 対応の対話型ターミナル
+- GNU Readline の Emacs モード、または Vi 挿入モード
+- 管理者権限、PowerShell、pip パッケージは不要
+- Windows 版とは独立した実装。Zsh、Fish は対象外
 
 </details>
 
@@ -32,132 +27,80 @@ sudo・追加パッケージ・Vim のインストールは不要です（pwsh �
 
 ```text
 LastOutput/
-├── scripts/         # インストール・管理
-├── src/LastOutput/  # モジュール本体
-├── tests/           # 自動テスト
+├── scripts/       # インストール・アンインストール
+├── src/           # Bash 統合・PTY・候補メニュー
+├── tests/         # 自動テスト
 ├── README.md
 └── VALIDATION.md
 ```
 
-Windows 版とは独立した実装です。
-
 </details>
-
----
 
 ## 1. テスト
 
-WSL 内で、リポジトリの `wsl/LastOutput` ディレクトリから実行します。
-
 ```bash
-pwsh -NoProfile -File ./tests/Run-Tests.ps1
+cd ~/dev/Scripts/wsl/LastOutput
+bash --version
+python3 --version
+bash ./tests/run-tests.sh
 ```
 
-テストが成功したら、インストールに進んでください。
-
-<details>
-<summary>初回の準備（pwsh・Git）</summary>
-
-WSL の Bash で Linux 版 pwsh の有無を確認します。
-
-```bash
-command -v pwsh
-pwsh --version
-```
-
-未導入の場合は [Microsoft 公式のインストール手順](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-linux) を参照してください。
-
-WSL 版を GitHub にプッシュ済みであれば、Linux 側のホームディレクトリに clone できます。
-
-```bash
-mkdir -p ~/dev
-cd ~/dev
-git clone https://github.com/Lye-0/scripts.git Scripts
-cd Scripts/wsl/LastOutput
-```
-
-clone 済みの場合は `git pull` で更新してください。
-
-</details>
-
----
+テストは一時ホームと仮想端末を使い、実際の `.bashrc` は変更しません。失敗した場合はインストールせず、エラーを確認してください。
 
 ## 2. インストール
 
 ```bash
-pwsh -NoProfile -File ./scripts/Install.ps1
+bash ./scripts/install.sh --auto-start
 ```
 
-既存の PowerShell セッションを閉じ、新しい PowerShell を起動します。更新時も同じ手順です。
+**新しい WSL ターミナルを開いてください。** Bash のまま LastOutput が利用できます。
+
+確認：
 
 ```bash
-pwsh
+lastoutput --version
+ls
+lo --list
 ```
-
-### 確認
-
-```powershell
-Get-Module LastOutput
-Get-PSReadLineKeyHandler -Chord Alt+o
-```
-
-バージョンが `0.1.1` で、メニューのキーが登録されていることを確認してください。
 
 <details>
-<summary>インストールオプション・注意事項</summary>
+<summary>起動方法・注意事項</summary>
 
-- `-AllHosts`：全ユーザーホスト用プロファイルに登録するオプション。
-- 既存プロファイルは変更前にバックアップし、設定の重複登録を防止します。
-- 既存の同名関数・エイリアス、キー設定などと競合する場合は読み込みを中止します。
-- Linux 標準の `/usr/bin/last` または `/bin/last` と同名の場合は、本モジュールの `last` を優先します。元のコマンドは絶対パスで実行できます。
-- 別の WSL ディストリビューションには個別に導入してください。
+- `--auto-start`：対話型 Bash の起動時に、LastOutput の仮想端末内の Bash に切り替えます。
+- 自動起動を使わない場合は `bash ./scripts/install.sh` を実行し、新しいターミナルで `lastoutput`（または `~/.local/bin/lastoutput`）を実行します。
+- `.bashrc` の管理ブロックだけを追加・更新し、変更前にバックアップを作成します。再実行で重複しません。
+- 自動起動は対話型端末のみ。SSH、非対話シェル、既に LastOutput 内の Bash では行いません。
+- 自動起動は通常のログインシェルと完全に同じではありません。子 Bash は非ログインの対話型 Bash で、ログイン設定の未エクスポート変数・`.bashrc` を読み込んだ後のログイン設定などは引き継がれない場合があります。独自のログイン設定や端末統合と競合する場合は手動起動を使用してください。
+- 自動起動しない一時的な Bash は `LASTOUTPUT_DISABLE=1 bash` で開けます。通常の Bash に戻るには手動起動した LastOutput セッションで `exit` を実行します（自動起動時は端末自体のシェルが終了します）。
+- 既存の `lo` や Alt+O の割り当てがある場合は勝手に上書きしません。
 
 </details>
 
----
-
 ## 3. インストール先
 
-### モジュール
+| 項目 | パス |
+|---|---|
+| 本体 | `~/.local/share/lastoutput/` |
+| 起動コマンド | `~/.local/bin/lastoutput` |
+| 起動設定 | `~/.bashrc` |
 
-```text
-~/.local/share/powershell/Modules/LastOutput/0.1.1/
-```
-
-### プロファイル
-
-```text
-~/.config/powershell/Microsoft.PowerShell_profile.ps1
-```
-
-通常のプロファイルパスです。実際のパスは pwsh 内で `$PROFILE.CurrentUserCurrentHost` を実行して確認できます。
-
----
+開発リポジトリとは別に配置されます。
 
 ## 4. 操作方法
 
-WSL の pwsh では、ファイルの列挙に `gci`（`Get-ChildItem`）を使用してください。Linux の `ls` は外部コマンドの場合があり、自動取得できないことがあります。
-
 ### A. 番号指定
 
-```powershell
-gci
-lo -List
-cd (lo 2)
+```bash
+ls
+lo --list
+cd -- "$(lo 2)"
 ```
 
-### B. 選択メニュー
+候補番号は1から開始します。上の例は2番目が移動可能なディレクトリである場合です。
 
-```powershell
-gci
-cd (lo)
-```
+### B. ショートカット
 
-候補が1件なら直接取得し、複数ならメニューを表示します。
-
-### C. ショートカット
-
-`gci` などを実行した後、コマンド入力中に **Alt + O** を押します。Emacs / Windows 編集モードで共通です。
+`ls` を実行し、`cd ` と入力して **Alt + O** を押します。候補を選択し、Enter で入力欄へ挿入、もう一度 Enter でコマンドを実行します。
 
 | キー | 操作 |
 |---|---|
@@ -167,116 +110,73 @@ cd (lo)
 | ↑ / K | 上へ移動 |
 | → / L | 右へ移動 |
 | Tab / Shift + Tab | 次 / 前の候補 |
-| 0 ～ 9 | 番号指定 |
+| 数字キー | 番号指定 |
 | Backspace | 番号の修正 |
 | Enter | 選択確定 |
 | Esc / Alt + O | キャンセル |
 
-ショートカットで開いた場合、1回目の Enter は候補の挿入、2回目はコマンドの実行です。`cd (lo)` で開いた場合は、選択確定後に `cd` を続行します。
+候補が1件なら直接挿入、0件なら何もしません。Ctrl+X は標準動作のままです。
 
-Ctrl + X は標準の PSReadLine の操作を維持します。Alt + O が既に割り当てられている場合は読み込みを中止します。
+### C. 番号を省略して選択
+
+```bash
+ls
+if target=$(lo); then cd -- "$target"; fi
+```
+
+`lo` は選択された値を返します。キャンセル時は失敗ステータスを返しますが、Bash のコマンド置換では外側のコマンドを自動的には中止できません。番号を省略する場合は Alt+O または上記の `if` 形式を推奨します。
 
 ### コマンド一覧
-
-`last` と `lo` は同じコマンドです。
 
 | コマンド | 動作 |
 |---|---|
 | `lo` | 候補を選択 |
-| `lo -List` | 候補一覧を表示 |
-| `lo 2` | 2番目の候補 |
-| `lo -1` | 最後の候補 |
-| `lo -2` | 最後から2番目の候補 |
-| `lo 1,3` | 複数指定 |
-| `lo (1..3)` | 範囲指定 |
-| `lo -All` | 全候補 |
-| `lo -Raw` | 分割前の出力 |
-| `lo -Status` | 取得状況 |
-| `lo -Clear` | 候補を消去 |
+| `lo --list` | 候補一覧 |
+| `lo 2` | 2番目 |
+| `lo -1` | 最後 |
+| `lo 1,3` / `lo 1 3` | 複数指定（1行ずつ出力） |
+| `lo --all` | 全候補 |
+| `lo --raw` | 分割前のテキスト |
+| `lo --status` | 取得状況 |
+| `lo --clear` | 候補を消去 |
+| `lo --files [dir]` | ファイル・ディレクトリを正確に候補化 |
 
-### 使用例
+Linux の既存 `last` コマンドは上書きしません。Bash 版は `lo` を使用します。
 
-```powershell
-# ディレクトリの移動
-gci
-cd (lo)
+### 空白付きファイル名・別ディレクトリ
 
-# 親ディレクトリ内の項目へ移動
-gci ../
-cd (lo)
+通常の端末出力は文字列なので、ファイル名の区切りを必ずしも判別できません。正確なファイル名・パスが必要な場合は次を使います。
 
-# ファイルの内容を表示
-gci
-Get-Content -LiteralPath (lo)
+```bash
+lo --files        # 現在のディレクトリ
+lo --files ..     # 親ディレクトリ（絶対パス）
+cd -- "$(lo 2)"
 ```
 
+`lo --files` は隠しファイルや制御文字を含む名前を除きます。Alt+O による挿入時は Bash の引用符・エスケープ処理を行います。
+
 <details>
-<summary>外部コマンドの出力を取得できない場合</summary>
+<summary>複数の候補を引数として使う場合</summary>
 
-Linux の端末に直接書き込まれる出力の自動取得には対応していません。パイプラインへ明示的に渡してください。
-
-```powershell
-git branch --format='%(refname:short)' | Out-Default
-lo -List
+```bash
+mapfile -t targets < <(lo 1,3)
+code -- "${targets[@]}"
 ```
 
-対話型 CLI にはこの方法を使用しないでください。
+`"$(lo 1,3)"` は複数候補を1つの文字列引数として渡すため、複数引数にはなりません。範囲外の指定は失敗し、候補を出力しません。
 
 </details>
-
-<details>
-<summary>候補の取得・選択ルール</summary>
-
-- 番号は1から開始します。
-- `lo` は候補0件の場合にエラー。Alt + O は0件なら何もしません。
-- キャンセル・範囲外指定時は元の候補を保持する設計です。
-- ファイル・ディレクトリはオブジェクト単位で取得し、空白を含む名前も保持します。
-- カレントディレクトリ外の項目は絶対パスを使用します。
-- テキストはスペース・タブ・改行で分割します。
-- 入力欄への挿入時は必要に応じて引用符を付与します。
-- 出力のない通常コマンドの後は候補を消去します。
-- `-List` は表示専用です。引数の取得には使わないでください。
-
-</details>
-
-<details>
-<summary>ls を Get-ChildItem として使用する場合</summary>
-
-必要であればプロファイルに以下を追加できます。
-
-```powershell
-Set-Alias -Name ls -Value Get-ChildItem
-```
-
-Linux 本来の `ls` のオプションや動作が変わるため、自動設定は行いません。元のコマンドは `/usr/bin/ls` などで呼び出せます。
-
-</details>
-
----
 
 ## 5. アンインストール
 
-`wsl/LastOutput` ディレクトリから実行します。
+通常の WSL Bash で実行します。
 
 ```bash
-pwsh -NoProfile -File ./scripts/Uninstall.ps1
+cd ~/dev/Scripts/wsl/LastOutput
+bash ./scripts/uninstall.sh
 ```
 
-アンインストール後、PowerShell を再起動してください。
-
-<details>
-<summary>アンインストールオプション・注意事項</summary>
-
-- 登録したプロファイルの管理ブロックと、この版の既知のインストールファイルを削除します。
-- 既存のプロファイルは維持します。
-- `-KeepFiles`：モジュール本体を保持します。
-- 別ホストから参照されている場合はモジュールを保持します。
-- 任意で追加した編集モードや `ls` エイリアスの設定は手動で取り除いてください。
-- 旧バージョンは自動削除しません。
-
-</details>
-
----
+LastOutput のファイルと `.bashrc` の管理ブロックを削除します。既存設定は維持し、バックアップは残します。実行中の LastOutput セッションを終了して、新しいターミナルを開いてください。
 
 ## 内部仕様・制約
 
@@ -285,27 +185,27 @@ pwsh -NoProfile -File ./scripts/Uninstall.ps1
 
 ### 出力取得
 
-- `Out-Default`：PowerShell パイプラインの出力取得
-- `PSConsoleHostReadLine`：入力受付・出力確定
-- PSReadLine：キーバインド・入力欄の編集
-- VT / ANSI：選択メニューの描画
+- Python 標準の PTY（疑似端末）で Bash と端末の入出力を中継し、Bash の `PS0` / `PROMPT_COMMAND` を使ってコマンド出力の境界を判定します。
+- `ls`、`git branch`、`printf` などの通常の端末出力を取得。端末上で混在する標準出力と標準エラーは分離しません。
+- コマンドを書き換えたり再実行したりせず、出力は原則そのまま端末へ転送します。
+- 通常テキストは空白で分割し、色指定等は候補化時のみ除去します。空白付きパスは `lo --files` を使用してください。
+- 対話中に入力が発生したコマンドや画面書き換え・全画面出力、上限超過・非 UTF-8 出力は取得対象外として候補を消去します。バックグラウンド出力やカスタムプロンプトの影響により境界がずれる場合があります。
+- 出力をファイルへリダイレクトした場合など、端末に表示されないデータは取得しません。
+- `lo` による参照・キャンセル・不正番号では元候補を保持。通常の出力なしコマンドは候補を消去します。
+- Alt+O の挿入は単純な未引用の入力欄の単語境界に限定します。複雑な引用・シェル構文の途中では安全のため挿入しません。
+- 他の PTY ベースのシェル統合、VS Code の高度な端末統合、ログインシェル固有の機能との共存は未検証です。
 
-Linux では Windows 版の画面バッファ取得を使用しません。外部 CLI の直接出力、`Write-Host`、進捗、全画面アプリなどの出力は取得できない場合があります。外部 CLI のパイプ接続で表示形式が変わる場合もあります。
-
-### 保存上限
+### 保存上限・プライバシー
 
 | 項目 | 上限 |
 |---|---:|
 | 候補数 | 5,000件 |
-| 元オブジェクト | 2,000件 |
-| 捕捉文字列 | 約512 Ki文字 |
+| 取得出力 | 512 KiB |
 
-### プライバシー
-
-出力はセッション内のメモリにのみ保存します。ログの永続化やネットワーク送信は行いません。秘密情報は `lo -Clear` で消去できます。実行した引数は通常の PSReadLine 履歴に残る場合があります。
+出力はプロキシのプロセスメモリ内に保存し、同一セッションのクライアントとローカル UNIX ソケットで通信します。ソケットはユーザー専用の一時ディレクトリに作成し、通常終了時に削除します。ログファイル・ネットワーク送信は行いません。強制終了時はソケットの一時ディレクトリが残る可能性があります。秘密情報は `lo --clear` またはセッション終了で消去してください。入力したコマンドは通常の Bash 履歴に残る可能性があります。
 
 ### 検証
 
-検証状況は [VALIDATION.md](./VALIDATION.md) を参照してください。自動テストに加え、実際の端末で番号指定・Alt + O でのメニュー起動とキャンセル・Ctrl + X の標準動作・再選択・親ディレクトリ・再起動時の読み込みを確認してください。
+[VALIDATION.md](./VALIDATION.md) を参照してください。Linux の PTY でテスト済みですが、WSL / Windows Terminal / VS Code の実機検証は未実施です。
 
 </details>
