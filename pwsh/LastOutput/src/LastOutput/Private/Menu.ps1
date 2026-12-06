@@ -1,3 +1,9 @@
+function Test-LOMenuCancelKey([ConsoleKeyInfo]$Key) {
+    return ($Key.Key -eq [ConsoleKey]::Escape -or
+        ($Key.Key -eq [ConsoleKey]::O -and ($Key.Modifiers -band [ConsoleModifiers]::Alt) -and -not ($Key.Modifiers -band [ConsoleModifiers]::Control)) -or
+        ($Key.Key -eq [ConsoleKey]::C -and ($Key.Modifiers -band [ConsoleModifiers]::Control)))
+}
+
 function Select-LOMenu {
     $items = $script:state.Items
     $selected = 0; $digits = ''; $esc = [char]27; $opened = $false
@@ -30,10 +36,10 @@ function Select-LOMenu {
                 }
                 [Console]::WriteLine()
             }
-            [Console]::WriteLine('Arrows/HJKL/Tab | Enter | Esc/Ctrl+X')
+            [Console]::WriteLine('Arrows/HJKL/Tab | Enter | Esc/Alt+O')
             [Console]::Write(('Number: {0} (Backspace to edit)' -f $digits))
             $k = [Console]::ReadKey($true)
-            if ($k.Key -eq 'Escape' -or (($k.Modifiers -band [ConsoleModifiers]::Control) -and $k.Key -in @('X','C'))) { return }
+            if (Test-LOMenuCancelKey $k) { return }
             if ($k.Key -eq 'Enter') {
                 if ($digits.Length) {
                     $number=0

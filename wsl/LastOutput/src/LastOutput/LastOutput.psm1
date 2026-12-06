@@ -1,7 +1,7 @@
 #Requires -Version 7.2
-# LastOutput 0.1.0 — WSL Linux PowerShell 7 output completion
+# LastOutput 0.1.1 — WSL Linux PowerShell 7 output completion
 param([bool]$TestMode = $false)
-if (-not $IsLinux) { throw 'LastOutput 0.1.0 is the Linux/WSL edition.' }
+if (-not $IsLinux) { throw 'LastOutput 0.1.1 is the Linux/WSL edition.' }
 foreach ($file in @('Store.ps1','Parser.ps1','Capture.ps1','Menu.ps1','KeyBindings.ps1')) {
     . (Join-Path $PSScriptRoot "Private/$file")
 }

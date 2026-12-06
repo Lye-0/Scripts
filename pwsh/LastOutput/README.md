@@ -1,5 +1,4 @@
-
-# LastOutput 0.2.6
+# LastOutput 0.2.7
 
 直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。
 
@@ -13,13 +12,12 @@ cd (lo)
 <details>
 <summary>詳細を表示</summary>
 
-- Windows 10 / 11
-- PowerShell 7.2 以降
+- Windows 10 / 11、PowerShell 7.2 以降（Windows PowerShell 5.1 は対象外）
 - PSReadLine（Windows 編集モード）
-- Windows Terminal / VS Code 統合ターミナル
-- VT / ANSI 対応ターミナル
+- ConsoleHost / Windows Terminal / VS Code 統合ターミナル（VT / ANSI 対応）
 
 管理者権限・追加パッケージ・Vim のインストールは不要です。
+WSL 内の Linux 版 pwsh は [WSL 版](../../wsl/LastOutput/README.md) を使用してください。
 
 </details>
 
@@ -30,19 +28,18 @@ cd (lo)
 
 ```text
 LastOutput/
-├── scripts/
-├── src/LastOutput/
-├── tests/
+├── scripts/         # インストール・管理
+├── src/LastOutput/  # モジュール本体
+├── tests/           # 自動テスト
 ├── README.md
 └── VALIDATION.md
 ```
 
 </details>
 
-
+---
 
 ## 1. テスト
-
 
 `pwsh/LastOutput` ディレクトリで実行します。
 
@@ -50,13 +47,20 @@ LastOutput/
 pwsh -NoProfile -File ./tests/Run-Tests.ps1
 ```
 
-ダウンロードしたスクリプトがブロックされている場合は、内容を確認した上で解除してください。
+<details>
+<summary>スクリプトがブロックされている場合</summary>
+
+内容を確認し、信頼できる場合は配布スクリプトのブロックを解除してください。
 
 ```powershell
 Get-ChildItem -Recurse -File |
     Where-Object Extension -in '.ps1','.psm1','.psd1' |
     Unblock-File
 ```
+
+実行ポリシー自体は変更しません。解除後にテストを再実行してください。
+
+</details>
 
 テストが成功したら、インストールに進んでください。
 
@@ -68,23 +72,27 @@ Get-ChildItem -Recurse -File |
 ./scripts/Install.ps1
 ```
 
-インストール後、PowerShell を再起動してください。
+インストール・更新後は、既存の PowerShell セッションを閉じて開き直してください。
 
 ### 確認
 
 ```powershell
 Get-Module LastOutput
-Get-PSReadLineKeyHandler -Chord Ctrl+x
+Get-PSReadLineKeyHandler -Chord Alt+o
 ```
+
+バージョンが `0.2.7`、Alt + O の機能が `LastOutput` であることを確認してください。
 
 <details>
 <summary>インストールオプション・注意事項</summary>
 
 - `-AllHosts`：すべてのユーザーホスト用プロファイルに登録
-- 既存のプロファイルは変更前にバックアップ
-- 再インストールによる設定の重複登録なし
-- 既存コマンドやキーバインドと競合する場合は有効化しない
-- 実行ポリシーは変更しない
+- 既存のプロファイルは変更前にバックアップし、重複登録を防止
+- 既存コマンドや Alt + O のキーバインドと競合する場合は読み込みを中止
+- 更新時は同じホスト・オプションでインストーラーを再実行
+- 旧版は自動削除しない（他のプロファイルが参照していなければ削除可能）
+
+旧版で Ctrl + X が割り当てられたセッションは閉じてください。新しいセッションでは LastOutput は Ctrl + X を変更しません。
 
 </details>
 
@@ -95,7 +103,7 @@ Get-PSReadLineKeyHandler -Chord Ctrl+x
 ### モジュール
 
 ```text
-~/Documents/PowerShell/Modules/LastOutput/0.2.6/
+~/Documents/PowerShell/Modules/LastOutput/0.2.7/
 ```
 
 ### プロファイル
@@ -111,7 +119,7 @@ Documents/PowerShell/
 ├── Microsoft.PowerShell_profile.ps1
 └── Modules/
     └── LastOutput/
-        └── 0.2.6/
+        └── 0.2.7/
             ├── LastOutput.psd1
             ├── LastOutput.psm1
             ├── Load-LastOutput.ps1
@@ -137,15 +145,15 @@ ls
 cd (lo)
 ```
 
-候補が複数ある場合は選択メニューが表示されます。
+候補が1件なら直接取得し、複数件なら選択メニューを表示します。
 
 ### C. ショートカット
 
-`ls` などを実行した後、コマンド入力中に **Ctrl + X** を押します。
+`ls` などを実行した後、コマンド入力中に **Alt + O** を押します。
 
 | キー | 操作 |
 |---|---|
-| Ctrl + X | メニューを開く |
+| Alt + O | メニューを開く |
 | ← / H | 左へ移動 |
 | ↓ / J | 下へ移動 |
 | ↑ / K | 上へ移動 |
@@ -155,11 +163,11 @@ cd (lo)
 | 0 ～ 9 | 番号指定 |
 | Backspace | 番号の修正 |
 | Enter | 選択確定 |
-| Esc / Ctrl + X | キャンセル |
+| Esc / Alt + O | キャンセル |
 
-Ctrl + X で開いた場合、1回目の Enter で候補を挿入し、2回目の Enter でコマンドを実行します。
-
-文字列を選択している場合は、通常の切り取りが優先されます。
+Alt + O で開いた場合、1回目の Enter で候補を挿入し、2回目の Enter でコマンドを実行します。
+`cd (lo)` で開いた場合は、選択確定後に `cd` を続行します。
+Ctrl + X は標準の切り取り操作のままです。
 
 ### コマンド一覧
 
@@ -190,11 +198,7 @@ cd (lo)
 ls ../
 cd (lo)
 
-# VS Code でファイルを開く
-ls
-code (lo)
-
-# 複数ファイルを開く
+# VS Code で複数ファイルを開く
 ls
 code (lo 1,3)
 
@@ -206,27 +210,22 @@ cat (lo)
 <details>
 <summary>候補の取得・選択ルール</summary>
 
-- 番号は1から開始
-- 候補が1件の場合は直接取得
-- 候補が複数の場合はメニューを表示
+- 番号は1から開始。0や範囲外はエラー
+- `lo` は候補0件の場合にエラー。Alt + O は0件なら何もしない
 - キャンセル・範囲外指定時は元の候補を保持
-- ファイル・ディレクトリはオブジェクト単位で取得
+- ファイル・ディレクトリはオブジェクト単位で取得し、空白を含む名前を保持
 - カレントディレクトリ外の項目は絶対パスを使用
-- 空白を含むファイル名にも対応
 - テキストはスペース・タブ・改行で分割
-- 入力欄への挿入時は必要に応じて引用符を付与
+- 入力欄への挿入時は必要に応じて引用符を付与。ワイルドカードは必要に応じて `-LiteralPath` で保護
 - 出力のない通常コマンドの後は原則として候補を消去
-
-`-List` は表示専用です。コマンドの引数取得には使用しないでください。
+- `-List` は表示専用。コマンドの引数取得には使用しない
 
 </details>
 
 <details>
 <summary>外部コマンドの出力を取得できない場合</summary>
 
-外部 CLI の直接出力は、環境によって取得できない場合があります。
-
-取得できない場合は、PowerShell のパイプラインを経由させてください。
+外部 CLI の直接出力は環境によって取得できない場合があります。明示的に PowerShell のパイプラインを経由させてください。
 
 ```powershell
 git branch --format='%(refname:short)' | Write-Output
@@ -252,10 +251,10 @@ lo -List
 <details>
 <summary>アンインストールオプション・注意事項</summary>
 
-- 登録したプロファイル設定のみを削除
-- 既存のプロファイルは維持
+- 登録したプロファイル設定のみを削除し、既存の設定は維持
 - `-KeepFiles`：モジュール本体を保持
 - 別ホストから参照されている場合はモジュールを保持
+- 旧バージョンや旧 AppData 配置は自動削除しない
 
 </details>
 
@@ -274,7 +273,7 @@ lo -List
 - PSReadLine：キーバインド・入力欄の編集
 - VT / ANSI：選択メニューの描画
 
-外部 CLI、全画面アプリ、複数行プロンプトなどの出力は、完全に取得できるとは限りません。
+外部 CLI、全画面アプリ、複数行プロンプトなどの出力は完全に取得できるとは限りません。
 
 ### 保存上限
 
@@ -287,14 +286,12 @@ lo -List
 
 ### プライバシー
 
-出力はセッション内のメモリにのみ保存します。
-ファイルへのログ保存やネットワーク送信は行いません。
-
-秘密情報を取得した場合は `lo -Clear` で消去してください。
-実行したコマンドは通常の PSReadLine 履歴に残る場合があります。
+出力はセッション内のメモリにのみ保存します。ファイルへのログ保存やネットワーク送信は行いません。
+秘密情報は `lo -Clear` で消去できます。実行した引数は通常の PSReadLine 履歴に残る場合があります。
 
 ### 検証
 
-検証状況については [VALIDATION.md](./VALIDATION.md) を参照してください。
+検証状況は [VALIDATION.md](./VALIDATION.md) を参照してください。
+自動テストに加え、実際の端末で番号指定・Alt + O によるメニュー起動とキャンセル・Ctrl + X の標準動作・キャンセル後の再選択・親ディレクトリ・再起動時の読み込みを確認してください。
 
 </details>

@@ -1,4 +1,4 @@
-# LastOutput 0.1.0 — WSL版
+# LastOutput 0.1.1 — WSL版
 
 直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。
 
@@ -9,7 +9,7 @@ cd (lo)
 
 > [!NOTE]
 > WSL 内の Linux 版 `pwsh` が対象です（Bash・Zsh は対象外）。
-> 初期移植版のため、WSL 実機での動作確認は未実施です。
+> WSL 実機での動作確認は未実施です。
 
 ## 対象環境
 
@@ -88,7 +88,7 @@ clone 済みの場合は `git pull` で更新してください。
 pwsh -NoProfile -File ./scripts/Install.ps1
 ```
 
-新しい PowerShell を起動します。
+既存の PowerShell セッションを閉じ、新しい PowerShell を起動します。更新時も同じ手順です。
 
 ```bash
 pwsh
@@ -98,10 +98,10 @@ pwsh
 
 ```powershell
 Get-Module LastOutput
-Get-PSReadLineKeyHandler | Where-Object Function -eq 'LastOutput'
+Get-PSReadLineKeyHandler -Chord Alt+o
 ```
 
-バージョンが `0.1.0` で、メニューのキーが登録されていることを確認してください。
+バージョンが `0.1.1` で、メニューのキーが登録されていることを確認してください。
 
 <details>
 <summary>インストールオプション・注意事項</summary>
@@ -121,7 +121,7 @@ Get-PSReadLineKeyHandler | Where-Object Function -eq 'LastOutput'
 ### モジュール
 
 ```text
-~/.local/share/powershell/Modules/LastOutput/0.1.0/
+~/.local/share/powershell/Modules/LastOutput/0.1.1/
 ```
 
 ### プロファイル
@@ -157,15 +157,11 @@ cd (lo)
 
 ### C. ショートカット
 
-`gci` などを実行した後、コマンド入力中に以下のキーを押します。
-
-| 編集モード | メニュー起動 |
-|---|---|
-| Emacs（Linux 標準） | Alt + O |
-| Windows | Ctrl + X |
+`gci` などを実行した後、コマンド入力中に **Alt + O** を押します。Emacs / Windows 編集モードで共通です。
 
 | キー | 操作 |
 |---|---|
+| Alt + O | メニューを開く |
 | ← / H | 左へ移動 |
 | ↓ / J | 下へ移動 |
 | ↑ / K | 上へ移動 |
@@ -174,22 +170,11 @@ cd (lo)
 | 0 ～ 9 | 番号指定 |
 | Backspace | 番号の修正 |
 | Enter | 選択確定 |
-| Esc / Ctrl + X | キャンセル |
+| Esc / Alt + O | キャンセル |
 
 ショートカットで開いた場合、1回目の Enter は候補の挿入、2回目はコマンドの実行です。`cd (lo)` で開いた場合は、選択確定後に `cd` を続行します。
 
-<details>
-<summary>Windows と同じ Ctrl + X を使用する場合</summary>
-
-pwsh のプロファイル内で、LastOutput の管理ブロックより前に追加します。
-
-```powershell
-Set-PSReadLineOption -EditMode Windows
-```
-
-PowerShell を再起動してください。通常の PSReadLine キー配置も Windows 編集モードに変わります。Vi 編集モードは対象外です。
-
-</details>
+Ctrl + X は標準の PSReadLine の操作を維持します。Alt + O が既に割り当てられている場合は読み込みを中止します。
 
 ### コマンド一覧
 
@@ -225,7 +210,8 @@ gci
 Get-Content -LiteralPath (lo)
 ```
 
-### 外部コマンドの出力
+<details>
+<summary>外部コマンドの出力を取得できない場合</summary>
 
 Linux の端末に直接書き込まれる出力の自動取得には対応していません。パイプラインへ明示的に渡してください。
 
@@ -236,11 +222,13 @@ lo -List
 
 対話型 CLI にはこの方法を使用しないでください。
 
+</details>
+
 <details>
 <summary>候補の取得・選択ルール</summary>
 
 - 番号は1から開始します。
-- 候補が0件の場合はエラーになります。
+- `lo` は候補0件の場合にエラー。Alt + O は0件なら何もしません。
 - キャンセル・範囲外指定時は元の候補を保持する設計です。
 - ファイル・ディレクトリはオブジェクト単位で取得し、空白を含む名前も保持します。
 - カレントディレクトリ外の項目は絶対パスを使用します。
@@ -284,6 +272,7 @@ pwsh -NoProfile -File ./scripts/Uninstall.ps1
 - `-KeepFiles`：モジュール本体を保持します。
 - 別ホストから参照されている場合はモジュールを保持します。
 - 任意で追加した編集モードや `ls` エイリアスの設定は手動で取り除いてください。
+- 旧バージョンは自動削除しません。
 
 </details>
 
@@ -317,6 +306,6 @@ Linux では Windows 版の画面バッファ取得を使用しません。外�
 
 ### 検証
 
-検証状況は [VALIDATION.md](./VALIDATION.md) を参照してください。自動テストに加え、実際の端末で番号指定・メニュー・キャンセル後の再選択・親ディレクトリ・再起動時の読み込みを確認してください。
+検証状況は [VALIDATION.md](./VALIDATION.md) を参照してください。自動テストに加え、実際の端末で番号指定・Alt + O でのメニュー起動とキャンセル・Ctrl + X の標準動作・再選択・親ディレクトリ・再起動時の読み込みを確認してください。
 
 </details>

@@ -6,8 +6,8 @@
 
 | ツール | 対象環境 | 機能 | 導入・操作方法 |
 |---|---|---|---|
-| LastOutput | Windows / PowerShell 7 | 直前の出力を再利用 | [README](./pwsh/LastOutput/README.md) |
-| LastOutput | WSL / Linux 版 PowerShell 7 | 直前の出力を再利用 | [README](./wsl/LastOutput/README.md) |
+| LastOutput | Windows / PowerShell 7 | 直前の出力を再利用（Alt + O） | [README](./pwsh/LastOutput/README.md) |
+| LastOutput | WSL / Linux 版 PowerShell 7 | 直前の出力を再利用（Alt + O） | [README](./wsl/LastOutput/README.md) |
 
 ## ディレクトリ構成
 
@@ -37,7 +37,7 @@ Scripts/
 - Windows 版と WSL 版は独立して開発・導入する。
 - 開発用ソースとインストール先を分離する。
 - テスト・インストール・アンインストールは各ツールの README を参照する。
-- Windows 版の自動テストは GitHub Actions で実行する。
+- Windows 版と Linux 版の非対話テストは GitHub Actions で実行する（Linux CI は WSL 実機テストではない）。
 
 ### コミット例
 
@@ -48,8 +48,8 @@ feat(LastOutput): 出力補完機能を追加
 ### バージョンタグの例
 
 ```text
-LastOutput/v0.2.6
-wsl/LastOutput/v0.1.0
+LastOutput/v0.2.7
+wsl/LastOutput/v0.1.1
 ```
 
 </details>

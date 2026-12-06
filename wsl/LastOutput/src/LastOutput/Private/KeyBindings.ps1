@@ -17,13 +17,19 @@ function Insert-LOValue([string]$Value) {
 
 function Invoke-LOKey($Key,$Arg) {
     try {
-        $start=-1; $length=-1
-        [Microsoft.PowerShell.PSConsoleReadLine]::GetSelectionState([ref]$start,[ref]$length)
-        if ($length -gt 0) { [Microsoft.PowerShell.PSConsoleReadLine]::Cut($Key,$Arg); return }
         if ($script:state.Items.Count -eq 0) { return }
         $value = if ($script:state.Items.Count -eq 1) { $script:state.Items[0].Value } else { Select-LOMenu }
         if ($null -ne $value) { Insert-LOValue $value }
     } catch { [Microsoft.PowerShell.PSConsoleReadLine]::Ding() }
+}
+
+# Never replace an existing key handler. Alt+O must be unbound.
+function Assert-LOMenuKeyAvailable([object[]]$Bindings) {
+    foreach ($binding in $Bindings) {
+        if ($null -ne $binding -and $binding.Function -ne 'Unbound') {
+            throw "Alt+O is already bound to $($binding.Function); LastOutput not enabled."
+        }
+    }
 }
 
 function Enable-LO {
@@ -32,18 +38,10 @@ function Enable-LO {
     Import-Module PSReadLine -ErrorAction Stop
     # External command-name checks are performed by the profile loader before import.
     $mode = (Get-PSReadLineOption).EditMode
-    # Emacs uses Ctrl+x as a prefix; leave its bindings untouched.
-    $chord = switch ($mode.ToString()) {
-        'Windows' { 'Ctrl+x' }
-        'Emacs' { 'Alt+o' }
-        default { throw 'LastOutput supports PSReadLine Windows or Emacs edit mode. HJKL works inside the menu.' }
-    }
-    $binding = @(Get-PSReadLineKeyHandler -Chord $chord -ErrorAction SilentlyContinue)
-    $allowed = if ($mode -eq 'Windows') { @('Cut','Unbound') } else { @('Unbound') }
-    if ($binding.Count -and $binding[0].Function -notin $allowed) { throw "$chord is already bound to $($binding[0].Function); LastOutput not enabled." }
-    $script:state.MenuChord = $chord
-    $script:state.OriginalCtrlX = if ($binding.Count) { $binding[0].Function } else { 'Unbound' }
-    Set-PSReadLineKeyHandler -Chord $chord -BriefDescription 'LastOutput' -LongDescription 'Select previous command output (cut selection if present)' -ScriptBlock { param($key,$arg) Invoke-LOKey $key $arg }
+    if ($mode -notin @('Windows','Emacs')) { throw 'LastOutput supports PSReadLine Windows or Emacs edit mode. HJKL works inside the menu.' }
+    $binding = @(Get-PSReadLineKeyHandler -Chord 'Alt+o' -ErrorAction SilentlyContinue)
+    Assert-LOMenuKeyAvailable $binding
+    Set-PSReadLineKeyHandler -Chord 'Alt+o' -BriefDescription 'LastOutput' -LongDescription 'Select previous command output' -ScriptBlock { param($key,$arg) Invoke-LOKey $key $arg } -ErrorAction Stop
     $script:state.Active = $true
 }
 
@@ -68,14 +66,10 @@ function Disable-LO {
     }
     if ($script:state.Active) {
         try {
-            $binding = @(Get-PSReadLineKeyHandler -Chord $script:state.MenuChord -ErrorAction SilentlyContinue)
-            if ($binding.Count -and $binding[0].Function -eq 'LastOutput' -and
-                $binding[0].Description -eq 'Select previous command output (cut selection if present)') {
-                if ($script:state.OriginalCtrlX -eq 'Cut') {
-                    Set-PSReadLineKeyHandler -Chord $script:state.MenuChord -Function Cut -ErrorAction Stop
-                } else {
-                    Remove-PSReadLineKeyHandler -Chord $script:state.MenuChord -ErrorAction Stop
-                }
+            $binding = @(Get-PSReadLineKeyHandler -Chord 'Alt+o' -ErrorAction SilentlyContinue)
+            if ($binding.Count -eq 1 -and $binding[0].Function -eq 'LastOutput' -and
+                $binding[0].Description -eq 'Select previous command output') {
+                Remove-PSReadLineKeyHandler -Chord 'Alt+o' -ErrorAction Stop
             }
         } catch { Write-Warning "LastOutput key restoration failed: $_" }
     }

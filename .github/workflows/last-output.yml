@@ -3,10 +3,12 @@ on:
   push:
     paths:
       - 'pwsh/LastOutput/**'
+      - 'wsl/LastOutput/**'
       - '.github/workflows/last-output.yml'
   pull_request:
     paths:
       - 'pwsh/LastOutput/**'
+      - 'wsl/LastOutput/**'
       - '.github/workflows/last-output.yml'
   workflow_dispatch:
 permissions:
@@ -19,4 +21,12 @@ jobs:
       - name: Run noninteractive unit tests
         shell: pwsh
         working-directory: pwsh/LastOutput
+        run: pwsh -NoProfile -File ./tests/Run-Tests.ps1
+  linux-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run noninteractive unit tests
+        shell: pwsh
+        working-directory: wsl/LastOutput
         run: pwsh -NoProfile -File ./tests/Run-Tests.ps1

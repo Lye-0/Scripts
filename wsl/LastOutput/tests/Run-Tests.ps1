@@ -8,14 +8,14 @@ foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object
 }
 if (-not $IsLinux) { throw 'Run the WSL edition tests in Linux pwsh.' }
 $manifest = Test-ModuleManifest -Path (Join-Path $root 'src/LastOutput/LastOutput.psd1') -ErrorAction Stop
-if ($manifest.Version -ne [version]'0.1.0') { throw 'FAIL: module version' }
+if ($manifest.Version -ne [version]'0.1.1') { throw 'FAIL: module version' }
 Write-Host 'PASS: module manifest'
 # Test the exact startup lookup with the real module discoverable on PSModulePath.
 . (Join-Path $root 'src/LastOutput/Private/Startup.ps1')
 $startupTemp = Join-Path ([IO.Path]::GetTempPath()) ('lo-startup-'+[guid]::NewGuid().ToString('N'))
 $previousModulePath = $env:PSModulePath
 try {
-    $fixture = Join-Path $startupTemp 'LastOutput/0.1.0'
+    $fixture = Join-Path $startupTemp 'LastOutput/0.1.1'
     $null = New-Item -ItemType Directory -Path $fixture -Force
     Copy-Item -Path (Join-Path $root 'src/LastOutput/*') -Destination $fixture -Recurse -Force
     $env:PSModulePath = $startupTemp + [IO.Path]::PathSeparator + $previousModulePath
@@ -103,6 +103,19 @@ $module=Import-Module (Join-Path $root 'src/LastOutput/LastOutput.psm1') -Argume
     function Assert-LO($Condition,[string]$Name) { if (-not $Condition) { throw "FAIL: $Name" }; Write-Host "PASS: $Name" }
     # Reproduce a same-name PSReadLine function in the module scope. The exact
     # hook resolver used by the profile loader must still return our own code.
+    # Test key decisions without requiring a real terminal or changing its bindings.
+    Assert-LO (Test-LOMenuCancelKey ([ConsoleKeyInfo]::new([char]27,[ConsoleKey]::Escape,$false,$false,$false))) 'Escape cancels menu'
+    Assert-LO (Test-LOMenuCancelKey ([ConsoleKeyInfo]::new([char]'o',[ConsoleKey]::O,$false,$true,$false))) 'Alt+O cancels menu'
+    Assert-LO (-not (Test-LOMenuCancelKey ([ConsoleKeyInfo]::new([char]'o',[ConsoleKey]::O,$false,$false,$false)))) 'plain O does not cancel menu'
+    Assert-LO (-not (Test-LOMenuCancelKey ([ConsoleKeyInfo]::new([char]24,[ConsoleKey]::X,$false,$false,$true)))) 'Ctrl+X no longer cancels menu'
+    Assert-LO (Test-LOMenuCancelKey ([ConsoleKeyInfo]::new([char]3,[ConsoleKey]::C,$false,$false,$true))) 'Ctrl+C still cancels menu'
+    Assert-LO (-not (Test-LOMenuCancelKey ([ConsoleKeyInfo]::new([char]13,[ConsoleKey]::Enter,$false,$false,$false)))) 'Enter does not cancel menu'
+    Assert-LOMenuKeyAvailable @()
+    Assert-LOMenuKeyAvailable @([pscustomobject]@{Function='Unbound'})
+    $rejected = $false
+    try { Assert-LOMenuKeyAvailable @([pscustomobject]@{Function='CustomHandler'}) } catch { $rejected = $_.Exception.Message -like '*Alt+O is already bound*' }
+    Assert-LO $rejected 'existing Alt+O binding rejected'
+    Write-Host 'PASS: unbound Alt+O accepted'
     $privateHook = Get-LOHostReadLineHook
     Assert-LO ($privateHook -is [scriptblock] -and $privateHook.ToString() -match 'Complete-LOCapture') 'private host hook identity'
     & {
@@ -251,7 +264,7 @@ $sample="before`n# >>> WslLastOutput managed block >>>`n& 'load.ps1'`n# <<< WslL
 if ((Remove-LOProfileBlock $sample) -cne "before`nafter`n") { throw 'FAIL: profile markers' }
 Write-Host 'PASS: profile markers'
 $pkg = Get-LOPackageInfo
-if ($pkg.Version -ne '0.1.0' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
+if ($pkg.Version -ne '0.1.1' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
 Write-Host 'PASS: package identity'
 if ((Get-LOInstallRoot) -ne (Join-Path $HOME '.local/share/powershell/Modules/LastOutput')) { throw 'FAIL: module path' }
 Write-Host 'PASS: module path'
