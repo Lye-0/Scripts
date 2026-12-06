@@ -16,7 +16,8 @@ try {
             $loLoaded[0].ExportedFunctions.ContainsKey('last')) { return }
         throw 'Another LastOutput instance is already loaded. Restart pwsh or inspect the existing module.'
     }
-    Import-Module PSReadLine -ErrorAction Stop
+    # Avoid introducing a loader-local PSReadLine function that shadows the global hook.
+    if (-not (Get-Module -Name PSReadLine)) { Import-Module PSReadLine -Global -ErrorAction Stop }
     . (Join-Path $PSScriptRoot 'Private/Startup.ps1')
     $loRead = @(Get-LOStartupCommand -Name PSConsoleHostReadLine)
     if ($loRead.Count -and $loRead[0].ModuleName -ne 'PSReadLine') { throw 'Existing PSConsoleHostReadLine override.' }
@@ -26,8 +27,13 @@ try {
     # The host did not use the merely exported input function on pwsh 7.7.0.
     # Install the module-bound scriptblock explicitly in the actual global scope.
     $loModule = Import-Module (Join-Path $PSScriptRoot 'LastOutput.psd1') -Global -PassThru -ErrorAction Stop
+    $loInstalled = $false
+    $loOriginal = $null
     try {
         $loOriginal = if ($loRead.Count) { $loRead[0].ScriptBlock } else { $null }
+        if ($loRead.Count -and $loOriginal -isnot [scriptblock]) {
+            throw 'Cannot save the original PSReadLine function; refusing to replace it.'
+        }
         $loHook = & $loModule {
             param($original)
             if (-not $script:state.Active) { throw 'LastOutput is not active.' }
@@ -40,14 +46,24 @@ try {
             throw 'Invalid LastOutput input hook; refusing to replace PSReadLine.'
         }
         Set-Item -Path Function:global:PSConsoleHostReadLine -Value $loHook -Force -ErrorAction Stop
-        $loCurrent = Get-Item -Path Function:global:PSConsoleHostReadLine -ErrorAction Stop
-        if ($loCurrent.ScriptBlock.ToString() -cne $loHook.ToString()) {
-            throw 'LastOutput input hook was not installed in global scope.'
-        }
+        $loInstalled = $true
+        # Get-Item on a scoped Function: path did not return a usable FunctionInfo
+        # on the user's pwsh 7.7.0. Resolve the actual callable function instead.
+        Assert-LOVisibleFunction -Name PSConsoleHostReadLine -Expected $loHook
     } catch {
+        # Synchronous startup rollback, before unloading the module owning the hook.
+        if ($loInstalled) {
+            try {
+                if ($loOriginal -is [scriptblock]) {
+                    Set-Item -Path Function:global:PSConsoleHostReadLine -Value $loOriginal -Force -ErrorAction Stop
+                } else {
+                    Remove-Item -Path Function:global:PSConsoleHostReadLine -Force -ErrorAction Stop
+                }
+            } catch { Write-Warning "LastOutput startup rollback failed: $_" }
+        }
         Remove-Module -ModuleInfo $loModule -ErrorAction SilentlyContinue
         throw
     }
 } catch {
-    Write-Warning "LastOutput not loaded: $_"
+    Write-Warning "LastOutput not loaded: $_ ($($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber))"
 }

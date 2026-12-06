@@ -45,3 +45,11 @@
 - 内部実装を Invoke-LOHostReadLine に改名し、PSReadLine の読み込み前にモジュール内で ScriptBlock を保持。起動時には同じ保持済みフックを使用し、内容を検証してからグローバルの PSConsoleHostReadLine に設定する。
 - 内部フックの識別、同名標準関数が存在する場合、無効なフックの拒否を検証する回帰テストを追加。既存の番号指定・メニュー処理は変更しない。
 - ZIPと差分の静的検査のみ。作成環境に pwsh がないため、新規テストと実機の起動・操作は未実施。PC、プロファイル、GitHubへの直接変更は行っていない。
+
+
+## 0.2.5 起動時の検証処理修正
+
+- ユーザー実機の PowerShell 7.7.0 で 0.2.4 の `Load-LastOutput.ps1:44` に `InvokeMethodOnNull` が発生したことを確認。登録直後の `Get-Item Function:global:PSConsoleHostReadLine` の結果から有効な ScriptBlock が得られなかった。
+- 既に利用可能な関数の検証を `Get-Command -CommandType Function -ListImported` に変更。null を明示的に拒否し、ローダーのローカルスコープに PSReadLine を再インポートしない。起動失敗時の復元と解除時の検索も調整した。
+- 回帰テストは実際の入力受付関数を変更せず、一意な名前の一時関数をグローバル登録して同じ検証処理を試す。実機での対話入力確認は別途必要。
+- この配布版の ZIP 整合性および差分は確認したが、作成環境に pwsh が存在しないため、追加テストおよび実機起動は未実施。

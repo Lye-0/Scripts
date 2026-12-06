@@ -45,8 +45,12 @@ function Enable-LO {
 function Disable-LO {
     if ($null -ne $script:state.ReadLineHook) {
         try {
-            $current = Get-Item -Path Function:global:PSConsoleHostReadLine -ErrorAction SilentlyContinue
-            if ($null -ne $current -and [object]::ReferenceEquals($current.ScriptBlock, $script:state.ReadLineHook)) {
+            # Resolve commands instead of querying a scoped Function: provider path.
+            # Ignore the stock PSReadLine function imported privately in this module.
+            $owned = @(Get-Command -Name PSConsoleHostReadLine -CommandType Function -ListImported -All -ErrorAction SilentlyContinue | Where-Object {
+                $_.ScriptBlock -is [scriptblock] -and [object]::ReferenceEquals($_.ScriptBlock, $script:state.ReadLineHook)
+            })
+            if ($owned.Count -eq 1) {
                 if ($null -ne $script:state.OriginalReadLine) {
                     Set-Item -Path Function:global:PSConsoleHostReadLine -Value $script:state.OriginalReadLine -Force -ErrorAction Stop
                 } else {

@@ -1,4 +1,4 @@
-# LastOutput 0.2.4
+# LastOutput 0.2.5
 
 直前のコマンドの出力を次のコマンドの引数として再利用する PowerShell 7 用ツールです。番号指定と Ctrl+X の選択メニューを実装した、Windows 向けの入力フック・選択機能修正版です。
 
@@ -39,7 +39,7 @@ pwsh -NoProfile -File ./tests/Run-Tests.ps1
 ./scripts/Install.ps1
 ```
 
-- モジュール本体だけを `$PROFILE.CurrentUserAllHosts` の親ディレクトリにある `Modules/LastOutput/0.2.4` にコピーします（通常は `Documents/PowerShell/Modules/LastOutput/0.2.4`）。
+- モジュール本体だけを `$PROFILE.CurrentUserAllHosts` の親ディレクトリにある `Modules/LastOutput/0.2.5` にコピーします（通常は `Documents/PowerShell/Modules/LastOutput/0.2.5`）。
 - 現在のホスト用のユーザープロファイル (`$PROFILE.CurrentUserCurrentHost`) の末尾に、管理対象の読み込みブロックを追加します。
 - 既存プロファイルがあれば変更前のコピーを隣に作成します。再実行してもブロックは重複しません。
 - すべてのユーザーホスト用プロファイルへの登録が必要な場合のみ `./scripts/Install.ps1 -AllHosts` を使用してください。別のホスト固有プロファイルから上書きされる可能性があります。
@@ -55,7 +55,7 @@ Get-PSReadLineKeyHandler -Chord Ctrl+x
 
 ### 0.2.0 / 0.2.1 / 0.2.2 から更新する場合
 
-新しいソースで上記のテストを行い、同じホストで `./scripts/Install.ps1` を再実行してください（以前 `-AllHosts` を使用した場合は今回も同じ指定）。管理ブロックが 0.2.4 のローダーを指すよう更新されます。開いている pwsh はすべて閉じ、新しいセッションで確認します。
+新しいソースで上記のテストを行い、同じホストで `./scripts/Install.ps1` を再実行してください（以前 `-AllHosts` を使用した場合は今回も同じ指定）。管理ブロックが 0.2.5 のローダーを指すよう更新されます。開いている pwsh はすべて閉じ、新しいセッションで確認します。
 
 ```powershell
 Get-Module LastOutput | Select-Object Name, Version, Path
@@ -64,7 +64,7 @@ ls
 lo -List
 ```
 
-既にインストール済みの旧版はバージョン別ディレクトリに保持します。0.2.4 のアンインストーラーは旧版のファイルを削除しません。旧版を削除する場合は、他のホスト用プロファイルから参照されていないことを確認してから、旧バージョンのディレクトリだけを削除してください。
+既にインストール済みの旧版はバージョン別ディレクトリに保持します。0.2.5 のアンインストーラーは旧版のファイルを削除しません。旧版を削除する場合は、他のホスト用プロファイルから参照されていないことを確認してから、旧バージョンのディレクトリだけを削除してください。
 
 ## 3. 使い方
 
@@ -211,7 +211,7 @@ PowerShell の内部出力と PSReadLine の拡張点を利用するため、モ
 参考: [Out-Default](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/out-default), [PSReadLine functions](https://learn.microsoft.com/powershell/module/psreadline/about/about_psreadline_functions), [PowerShell NativeCommandProcessor](https://github.com/PowerShell/PowerShell/blob/master/src/System.Management.Automation/engine/NativeCommandProcessor.cs)
 
 
-### 0.2.4 起動フックの確認
+### 0.2.5 起動フックの確認
 
 新しい pwsh で次を実行し、`True` と表示されることを確認してください。
 
@@ -221,3 +221,8 @@ Get-Module LastOutput
 ```
 
 その後 `ls` → `last -List`、`ls` → `cd (last 1)`、`ls` → Ctrl+X、`ls` → `cd (last)` と Esc の順に確認してください。v0.2.3 の手動修正を行ったセッションは閉じ、再起動してください。
+
+
+### 0.2.5 の起動時エラー対策
+
+0.2.4 のローダー44行目で `InvokeMethodOnNull` が発生する問題に対応し、登録直後の確認に `Get-Command` を使用します。テスト成功後に再インストールし、再起動後の `Get-Module LastOutput` と `ls` → `last -List` を確認してください。警告が残る場合は `$Error[0] | Format-List * -Force` の結果を確認してください。

@@ -8,14 +8,14 @@ foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object
 }
 if (-not $IsWindows) { throw 'Run the Windows edition tests in Windows pwsh.' }
 $manifest = Test-ModuleManifest -Path (Join-Path $root 'src/LastOutput/LastOutput.psd1') -ErrorAction Stop
-if ($manifest.Version -ne [version]'0.2.4') { throw 'FAIL: module version' }
+if ($manifest.Version -ne [version]'0.2.5') { throw 'FAIL: module version' }
 Write-Host 'PASS: module manifest'
 # Test the exact startup lookup with the real module discoverable on PSModulePath.
 . (Join-Path $root 'src/LastOutput/Private/Startup.ps1')
 $startupTemp = Join-Path ([IO.Path]::GetTempPath()) ('lo-startup-'+[guid]::NewGuid().ToString('N'))
 $previousModulePath = $env:PSModulePath
 try {
-    $fixture = Join-Path $startupTemp 'LastOutput/0.2.4'
+    $fixture = Join-Path $startupTemp 'LastOutput/0.2.5'
     $null = New-Item -ItemType Directory -Path $fixture -Force
     Copy-Item -Path (Join-Path $root 'src/LastOutput/*') -Destination $fixture -Recurse -Force
     $env:PSModulePath = $startupTemp + [IO.Path]::PathSeparator + $previousModulePath
@@ -74,6 +74,22 @@ try {
         if ($PSModuleAutoLoadingPreference -ne 'All') { throw 'FAIL: autoload preference changed' }
     }
     Write-Host 'PASS: autoload preference preserved'
+    # Exercise the same verification helper used by the loader after a child-scope
+    # global registration, without modifying the real interactive input function.
+    $hookProbeName = 'LOHookProbe' + [guid]::NewGuid().ToString('N')
+    $hookProbe = { 'LastOutput registration probe' }
+    try {
+        & {
+            Set-Item -Path "Function:global:$hookProbeName" -Value $hookProbe -Force -ErrorAction Stop
+            Assert-LOVisibleFunction -Name $hookProbeName -Expected $hookProbe
+        }
+        Assert-LOVisibleFunction -Name $hookProbeName -Expected $hookProbe
+        $rejected = $false
+        try { Assert-LOVisibleFunction -Name $hookProbeName -Expected { 'wrong hook' } } catch { $rejected = $true }
+        if (-not $rejected) { throw 'FAIL: wrong global hook accepted' }
+        Write-Host 'PASS: global function registration and callable hook verification'
+    } finally { Remove-Item -Path "Function:global:$hookProbeName" -Force -ErrorAction SilentlyContinue }
+
 } finally {
     $env:PSModulePath = $previousModulePath
     Remove-Item -LiteralPath $startupTemp -Recurse -Force -ErrorAction SilentlyContinue
@@ -166,7 +182,7 @@ $sample="before`n# >>> PwshLastOutput managed block >>>`n& 'load.ps1'`n# <<< Pws
 if ((Remove-LOProfileBlock $sample) -cne "before`nafter`n") { throw 'FAIL: profile markers' }
 Write-Host 'PASS: profile markers'
 $pkg = Get-LOPackageInfo
-if ($pkg.Version -ne '0.2.4' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
+if ($pkg.Version -ne '0.2.5' -or -not (Test-LOOwnedModule $pkg.Source $pkg.Guid)) { throw 'FAIL: package identity' }
 Write-Host 'PASS: package identity'
 if ((Get-LOInstallRoot) -ne (Join-Path (Split-Path -Parent $PROFILE.CurrentUserAllHosts) 'Modules/LastOutput')) { throw 'FAIL: module path' }
 Write-Host 'PASS: module path'

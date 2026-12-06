@@ -26,3 +26,13 @@ function Assert-LOStartupNamesAvailable {
         }
     }
 }
+
+# Call only after installation, when the function must already be imported.
+function Assert-LOVisibleFunction {
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Expected)
+    $command = Get-Command -Name $Name -CommandType Function -ListImported -ErrorAction Stop
+    $actual = $command.ScriptBlock
+    if ($actual -isnot [scriptblock] -or $actual.ToString() -cne $Expected.ToString()) {
+        throw "LastOutput function '$Name' is not the expected active hook."
+    }
+}
