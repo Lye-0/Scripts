@@ -1,0 +1,22 @@
+name: pwsh-last-output
+on:
+  push:
+    paths:
+      - 'pwsh/pwsh-last-output/**'
+      - '.github/workflows/pwsh-last-output.yml'
+  pull_request:
+    paths:
+      - 'pwsh/pwsh-last-output/**'
+      - '.github/workflows/pwsh-last-output.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run noninteractive unit tests
+        shell: pwsh
+        working-directory: pwsh/pwsh-last-output
+        run: pwsh -NoProfile -File ./tests/Run-Tests.ps1

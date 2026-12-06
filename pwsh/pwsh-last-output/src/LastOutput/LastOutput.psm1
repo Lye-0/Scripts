@@ -1,0 +1,48 @@
+#Requires -Version 7.2
+# LastOutput 0.2.0 — Windows PowerShell 7 output completion
+param([bool]$TestMode = $false)
+if (-not $IsWindows) { throw 'LastOutput 0.2.0 is the Windows edition.' }
+foreach ($file in @('Store.ps1','Parser.ps1','Capture.ps1','Menu.ps1','KeyBindings.ps1')) {
+    . (Join-Path $PSScriptRoot "Private/$file")
+}
+
+function last {
+    [CmdletBinding(DefaultParameterSetName='Index')]
+    param(
+        [Parameter(Position=0,ParameterSetName='Index')][int[]]$Index,
+        [Parameter(Mandatory,ParameterSetName='All')][switch]$All,
+        [Parameter(Mandatory,ParameterSetName='Raw')][switch]$Raw,
+        [Parameter(Mandatory,ParameterSetName='Clear')][switch]$Clear,
+        [Parameter(Mandatory,ParameterSetName='Status')][switch]$Status
+    )
+    if ($Clear) { Clear-LOStore; return }
+    if ($Status) {
+        [pscustomobject]@{ Source=$script:state.Source; Count=$script:state.Items.Count; Truncated=$script:state.Truncated; Pending=$script:state.Pending }
+        return
+    }
+    if ($Raw) { foreach ($value in $script:state.Raw) { $PSCmdlet.WriteObject($value, $false) }; return }
+    if ($All) { foreach ($item in $script:state.Items) { $item.Value }; return }
+    if (-not $PSBoundParameters.ContainsKey('Index')) {
+        if ($script:state.Items.Count -eq 0) { Write-Host '(No captured output)'; return }
+        for ($i=0; $i -lt $script:state.Items.Count; $i++) { Write-Host ('[{0}] {1}' -f ($i+1),$script:state.Items[$i].Label) }
+        if ($script:state.Truncated) { Write-Host '(Capture limit reached)' }
+        return
+    }
+    $resolved = [System.Collections.Generic.List[int]]::new()
+    foreach ($n in $Index) {
+        $pos = if ($n -lt 0) { $script:state.Items.Count + $n } else { $n - 1 }
+        if ($n -eq 0 -or $pos -lt 0 -or $pos -ge $script:state.Items.Count) { throw "Candidate index $n is out of range (1..$($script:state.Items.Count))." }
+        $resolved.Add($pos)
+    }
+    foreach ($pos in $resolved) { $script:state.Items[$pos].Value }
+}
+
+# Tests can import with -ArgumentList $true to exercise internals without interactive hooks.
+
+if (-not $TestMode) {
+    Enable-LO
+    if ($script:state.Active) {
+        Set-Alias -Name lo -Value last -Scope Script
+        Export-ModuleMember -Function last,Out-Default,PSConsoleHostReadLine -Alias lo
+    } else { Export-ModuleMember -Function @() }
+} else { Export-ModuleMember -Function last }

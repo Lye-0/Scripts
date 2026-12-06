@@ -1,0 +1,18 @@
+# Local/editor files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+# Temporary files and local backups
+*.tmp
+*.bak
+*.lastoutput-backup.*
+# Build/release output
+dist/
+coverage/
+*.zip
+# Local secrets
+.env
+.env.*
+!.env.example
