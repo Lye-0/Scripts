@@ -1,6 +1,6 @@
 # Bash rcfile for the dedicated LastOutput Bash session.
 # Load ordinary user settings before installing hooks.
-if [[ -r $HOME/.bashrc ]]; then
+if [[ ${1-} != --settings-loaded && -r $HOME/.bashrc ]]; then
     source "$HOME/.bashrc"
 fi
 if [[ $- != *i* || -z ${LASTOUTPUT_ACTIVE-} ]]; then
@@ -12,6 +12,7 @@ if (( BASH_VERSINFO[0] < 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] < 1) ))
 fi
 if type lo &>/dev/null; then
     printf 'LastOutput: existing lo command; integration not enabled.\n' >&2
+    if [[ ${LASTOUTPUT_AUTOSTART-} == 1 ]]; then exit 1; fi
     return
 fi
 # PS0 is printed after a complete command is read, before it executes.
@@ -21,11 +22,20 @@ __lastoutput_prompt() {
     printf '\e]777;LastOutput;%s;E\a' "$LASTOUTPUT_TOKEN" > /dev/tty
     return "$status"
 }
+__lastoutput_ready_prompt() {
+    local status=$?
+    if [[ ${__lastoutput_ready-} != 1 ]]; then
+        # Announce readiness after existing prompt hooks also ran.
+        printf '\e]777;LastOutput;%s;R\a' "$LASTOUTPUT_TOKEN" > /dev/tty
+        __lastoutput_ready=1
+    fi
+    return "$status"
+}
 # Preserve existing prompt commands and their initial $? value.
 if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == 'declare -a '* ]]; then
-    PROMPT_COMMAND=(__lastoutput_prompt "${PROMPT_COMMAND[@]}")
+    PROMPT_COMMAND=(__lastoutput_prompt "${PROMPT_COMMAND[@]}" __lastoutput_ready_prompt)
 else
-    PROMPT_COMMAND=(__lastoutput_prompt "${PROMPT_COMMAND-}")
+    PROMPT_COMMAND=(__lastoutput_prompt "${PROMPT_COMMAND-}" __lastoutput_ready_prompt)
 fi
 lo() {
     local -a __lo_selectors=() __lo_targets=()
@@ -134,12 +144,15 @@ __lastoutput_insert() {
 # In Emacs mode, Alt+O normally has no assignment. In Vi mode, only insert map.
 __lastoutput_bind() {
     local map=$1 line
-    # bind -p prints functions, -s macros, -X shell commands.
-    if { bind -m "$map" -p; bind -m "$map" -s; bind -m "$map" -X; } 2>/dev/null |
-       grep -Eq '^"\\(e|M-)o":'; then
-        printf 'LastOutput: Alt+O already assigned in %s; leaving unchanged.\n' "$map" >&2
-        return
-    fi
+    # Use Bash itself, so an incomplete PATH cannot disable conflict checks.
+    while IFS= read -r line; do
+        case $line in
+            '"\eo":'*|'"\M-o":'*)
+                printf 'LastOutput: Alt+O already assigned in %s; leaving unchanged.\n' "$map" >&2
+                return
+                ;;
+        esac
+    done < <(bind -m "$map" -p; bind -m "$map" -s; bind -m "$map" -X) 2>/dev/null
     bind -m "$map" -x '"\eo":__lastoutput_insert'
 }
 __lastoutput_bind emacs-standard

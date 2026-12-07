@@ -1,4 +1,4 @@
-# LastOutput 0.2.3 — WSL / Bash
+# LastOutput 0.2.4 — WSL / Bash
 
 直前のコマンドの出力を次のコマンドの引数として再利用する Bash 用ツールです。PowerShell は不要です。
 
@@ -15,6 +15,7 @@ lo cd
 - WSL 2 などの Linux、Bash 5.1 以降、Python 3.10 以降（標準ライブラリのみ）
 - UTF-8 / VT・ANSI 対応の対話型ターミナル
 - GNU Readline の Emacs モード、または Vi 挿入モード
+- 標準的な Linux の coreutils（`timeout`、`mktemp`、`stty`、`rm`）
 - 管理者権限、PowerShell、pip パッケージは不要
 - Windows 版とは独立した実装。Zsh、Fish は対象外
 
@@ -41,7 +42,6 @@ LastOutput/
 ```bash
 cd ~/dev/Scripts/wsl/LastOutput
 bash --version
-python3 --version
 bash ./tests/run-tests.sh
 ```
 
@@ -58,21 +58,76 @@ bash ./scripts/install.sh --auto-start
 確認：
 
 ```bash
-lastoutput --version
+lastoutput --version  # 0.2.4
+echo "$LASTOUTPUT_ACTIVE"  # 1
 ls
-lo --list
+lo -List
 ```
 
-<details>
-<summary>起動方法・注意事項</summary>
+### アップデート
 
-- `--auto-start`：対話型 Bash の起動時に、LastOutput の仮想端末内の Bash に切り替えます。
-- 自動起動を使わない場合は `bash ./scripts/install.sh` を実行し、新しいターミナルで `lastoutput`（または `~/.local/bin/lastoutput`）を実行します。
-- `.bashrc` の管理ブロックだけを追加・更新し、変更前にバックアップを作成します。再実行で重複しません。
-- 自動起動は対話型端末のみ。SSH、非対話シェル、既に LastOutput 内の Bash では行いません。
-- 自動起動は通常のログインシェルと完全に同じではありません。子 Bash は非ログインの対話型 Bash で、ログイン設定の未エクスポート変数・`.bashrc` を読み込んだ後のログイン設定などは引き継がれない場合があります。独自のログイン設定や端末統合と競合する場合は手動起動を使用してください。
-- 自動起動しない一時的な Bash は `LASTOUTPUT_DISABLE=1 bash` で開けます。通常の Bash に戻るには手動起動した LastOutput セッションで `exit` を実行します（自動起動時は端末自体のシェルが終了します）。
-- 既存の `lo` や Alt+O の割り当てがある場合は勝手に上書きしません。
+最新版を取得した後、テストとインストールを再実行します。旧版のアンインストールは不要です。
+
+```bash
+bash ./tests/run-tests.sh
+bash ./scripts/install.sh --auto-start
+```
+
+旧管理ブロックと起動リンクを更新します。ユーザー独自の PATH 設定や uv の暫定修正は削除しません。実行中のセッションを閉じ、新しいターミナルを開いてください。
+
+### 起動できない場合
+
+Windows の PowerShell から、LastOutput を読み込まない Bash を起動できます（`Debian` はディストリビューション名）。
+
+```powershell
+wsl -d Debian --exec /bin/bash --noprofile --norc
+```
+
+通常の Bash で自動起動だけを一時停止するには：
+
+```bash
+LASTOUTPUT_DISABLE=1 /bin/bash -i
+```
+
+旧版で起動に失敗する場合は、最初のコマンドで復旧し、必要に応じて Python の PATH を設定してから最新版をインストールしてください。
+
+<details>
+<summary>Python の選択・変更</summary>
+
+Python 3.10 以降を使用します。apt、uv、mise、pyenv、任意の場所に置いた Python を、管理方式に依存せず次の順で検証します。
+
+1. `LASTOUTPUT_PYTHON_OVERRIDE`（指定した場合はこれだけを検証）
+2. 現在の PATH 上の `python3`、次いで `python`
+3. インストール時に記録した起動パス・実行ファイル（シンボリックリンクや shim の切替も考慮）
+4. `~/.local/bin/python3`、`~/.local/bin/python`
+
+バージョン、実行可否、必要な標準ライブラリを確認し、使えない候補は除外します。Python の管理ツールの初期化スクリプトを勝手に読み込まず、システム Python を追加インストールしません。
+
+特定の Python を使ってインストールする例：
+
+```bash
+LASTOUTPUT_PYTHON_OVERRIDE="$HOME/.local/bin/python3" \
+    bash ./scripts/install.sh --auto-start
+```
+
+指定は絶対パスにします。インストール時の指定はフォールバックに記録されます。起動時にも厳密に指定したい場合は、自動起動より前の環境で同じ変数を設定してください。
+
+Python を変更して記録済みパスがすべて無効になり、新しい Python が `.bashrc` の後半でしか利用できない場合は、通常の Bash に戻ります。PATH 初期化後に `lastoutput` で手動起動するか、インストールを再実行して記録を更新してください。初期化の二重実行を避けるため、自動で再試行はしません。
+
+</details>
+
+<details>
+<summary>手動起動・自動起動の安全性</summary>
+
+- 自動起動を使わない場合は `bash ./scripts/install.sh` を実行し、新しいターミナルで `lastoutput` を実行します。
+- 自動起動は対話型端末のみ。SSH、非対話シェル、`bash -c`、既に LastOutput 内の Bash では行いません。
+- 元の Bash を `exec` で置き換えず、PTY・ソケット・子 Bash の準備完了を確認します。起動や中継が失敗した場合は通常の Bash を継続します。
+- Python の検証・自動起動には時間制限があります。正常なセッションの利用時間には制限を設けません。
+- 自動起動したセッションが正常に `exit` すると、元のシェルも同じ終了コードで終了します。手動起動の場合は元の Bash に戻ります。
+- `.bashrc` の管理ブロックは先頭に置き、成功時に通常の `.bashrc` 本文を子 Bash で一度だけ実行します。ログインシェルでは子もログインシェルとし、ログイン設定の続きを実行します。
+- `.profile` 等で `.bashrc` を読む前の処理はログイン起動時に親と子の両方で実行される可能性があります。また、子の初期化途中で失敗した場合は通常設定が親でも実行される場合があります。特殊なプロファイル・非常に時間のかかる初期化では手動起動を推奨します。
+- `.profile` 等が `.bashrc` を読み込まないログイン構成では、自動起動しません。`.profile` は変更しません。
+- `.bashrc` の管理ブロックだけを追加・更新し、変更前にバックアップを作成します。再実行で重複しません。既存の `lo` や Alt+O の割り当てを勝手に上書きしません。
 
 </details>
 
@@ -81,7 +136,8 @@ lo --list
 | 項目 | パス |
 |---|---|
 | 本体 | `~/.local/share/lastoutput/` |
-| 起動コマンド | `~/.local/bin/lastoutput` |
+| 起動コマンド | `~/.local/bin/lastoutput` → `launcher.sh` |
+| Python の記録 | `~/.local/share/lastoutput/python-paths` |
 | 起動設定 | `~/.bashrc` |
 
 開発リポジトリとは別に配置されます。
@@ -195,7 +251,7 @@ cd ~/dev/Scripts/wsl/LastOutput
 bash ./scripts/uninstall.sh
 ```
 
-LastOutput のファイルと `.bashrc` の管理ブロックを削除します。既存設定は維持し、バックアップは残します。実行中の LastOutput セッションを終了して、新しいターミナルを開いてください。
+LastOutput のファイルと `.bashrc` の管理ブロックを削除します。既存設定は維持し、バックアップは残します。実行中の LastOutput セッションを終了して、新しいターミナルを開いてください。Python がすべて削除されている場合は、有効な Python を用意するか、復旧手順で起動して `.bashrc` の管理ブロックを手動で無効化してください。
 
 ## 内部仕様・制約
 
@@ -227,6 +283,6 @@ LastOutput のファイルと `.bashrc` の管理ブロックを削除します�
 
 ### 検証
 
-[VALIDATION.md](./VALIDATION.md) を参照してください。Linux の PTY でテスト済みですが、WSL / Windows Terminal / VS Code の実機検証は未実施です。
+[VALIDATION.md](./VALIDATION.md) を参照してください。Linux の PTY でテスト済みですが、WSL 実機・各 Python 管理ツールの実機検証は未実施です。
 
 </details>

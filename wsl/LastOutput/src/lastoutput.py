@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LastOutput 0.2.3: Bash PTY proxy and candidate client (Linux)."""
+"""LastOutput 0.2.4: Bash PTY proxy and candidate client (Linux)."""
 import errno
 import fcntl
 import json
@@ -12,6 +12,7 @@ import select
 import shutil
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -19,7 +20,7 @@ import termios
 import tty
 import unicodedata
 
-VERSION = '0.2.3'
+VERSION = '0.2.4'
 MAX_BYTES = 512 * 1024
 MAX_ITEMS = 5000
 MAX_REQUEST = 4 * 1024 * 1024
@@ -77,6 +78,7 @@ class Capture:
     def __init__(self, token):
         self.prefix = b'\x1b]777;LastOutput;' + token.encode() + b';'
         self.pending = b''
+        self.ready = False
         self.current = bytearray()
         self.active = False
         self.preserve = False
@@ -95,7 +97,9 @@ class Capture:
         return data
 
     def marker(self, key):
-        if key == b'S':
+        if key == b'R':
+            self.ready = True
+        elif key == b'S':
             self.active = True
             self.current.clear()
             self.skipped = False
@@ -135,7 +139,7 @@ class Capture:
                 self.pending = data
                 break
             key = data[len(self.prefix):len(self.prefix)+1]
-            if key in (b'S', b'E') and data[size-1:size] == b'\x07':
+            if key in (b'S', b'E', b'R') and data[size-1:size] == b'\x07':
                 self.marker(key)
                 data = data[size:]
             else:
@@ -232,17 +236,26 @@ def write_all(fd, data):
         data = data[os.write(fd, data):]
 
 
-def run_shell():
+def run_shell(auto_result=None, login=False):
     if not all(os.isatty(fd) for fd in (0, 1, 2)):
         raise ValueError('interactive terminal required')
     if os.environ.get('LASTOUTPUT_ACTIVE'):
         raise ValueError('LastOutput is already active')
     if os.environ.get('TERM') in (None, '', 'dumb'):
         raise ValueError('VT-compatible terminal required')
-    bash = shutil.which('bash')
-    if not bash:
+    bash = shutil.which('bash') or '/bin/bash'
+    if not os.access(bash, os.X_OK):
         raise ValueError('Bash is not installed')
     hook = pathlib.Path(__file__).resolve().with_name('integration.sh')
+    if not hook.is_file():
+        raise ValueError('integration file missing; reinstall')
+    subprocess.run([bash, '-n', str(hook)], check=True, timeout=5,
+                   stdin=subprocess.DEVNULL)
+    version = subprocess.check_output([bash, '--noprofile', '--norc', '-c',
+                                       'printf "%s.%s" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"'],
+                                      text=True, timeout=5)
+    if tuple(map(int, version.split('.'))) < (5, 1):
+        raise ValueError('Bash 5.1 or later required')
     token = secrets.token_hex(16)
     capture = Capture(token)
     original = termios.tcgetattr(0)
@@ -261,8 +274,16 @@ def run_shell():
                     env = os.environ.copy()
                     env.update(LASTOUTPUT_ACTIVE='1', LASTOUTPUT_SOCKET=path,
                                LASTOUTPUT_TOKEN=token, LASTOUTPUT_PYTHON=sys.executable,
-                               LASTOUTPUT_CLIENT=str(pathlib.Path(__file__).resolve()))
-                    os.execve(bash, [bash, '--rcfile', str(hook), '-i'], env)
+                               LASTOUTPUT_CLIENT=str(pathlib.Path(__file__).resolve()),
+                               LASTOUTPUT_INTEGRATION=str(hook))
+                    if auto_result is not None:
+                        env['LASTOUTPUT_AUTOSTART'] = '1'
+                    if login:
+                        env['LASTOUTPUT_LOGIN_BOOTSTRAP'] = '1'
+                        argv = [bash, '--login', '-i']
+                    else:
+                        argv = [bash, '--rcfile', str(hook), '-i']
+                    os.execve(bash, argv, env)
                 except BaseException as exc:
                     print(f'LastOutput: {exc}', file=sys.stderr)
                     os._exit(1)
@@ -280,18 +301,34 @@ def run_shell():
             try:
                 resize()
                 tty.setraw(0)
+                deadline = time.monotonic() + 20.0
+                child_eof = False
                 while True:
-                    ready, _, _ = select.select([master, 0, server], [], [])
+                    # A real first prompt, with working integration, is required
+                    # before auto-start may treat the child as initialized.
+                    remaining = None if auto_result is None or capture.ready else deadline - time.monotonic()
+                    if remaining is not None and remaining <= 0:
+                        raise ValueError('initialization did not reach a working prompt')
+                    ready, _, _ = select.select([master, 0, server], [], [], remaining)
+                    if not ready:
+                        raise ValueError('initialization did not reach a working prompt')
                     if master in ready:
                         try:
                             data = os.read(master, 65536)
                         except OSError as exc:
                             if exc.errno != errno.EIO:
                                 raise
+                            child_eof = True
                             break
                         if not data:
+                            child_eof = True
                             break
-                        write_all(1, capture.feed(data))
+                        was_ready = capture.ready
+                        output = capture.feed(data)
+                        if auto_result is not None and capture.ready and not was_ready:
+                            # The bootstrap alarm protects initialization only.
+                            signal.alarm(0)
+                        write_all(1, output)
                     if server in ready:
                         serve_request(server, capture)
                     if 0 in ready:
@@ -302,6 +339,9 @@ def run_shell():
                             capture.skipped = True
                         write_all(master, data)
             finally:
+                # Stop the startup alarm before cleanup (also on failure).
+                if auto_result is not None:
+                    signal.alarm(0)
                 termios.tcsetattr(0, termios.TCSANOW, original)
                 signal.signal(signal.SIGWINCH, old_winch)
                 signal.signal(signal.SIGTERM, old_term)
@@ -328,7 +368,14 @@ def run_shell():
                         break
                 if status is None:
                     _, status = os.waitpid(pid, 0)
-            return os.waitstatus_to_exitcode(status)
+            if auto_result is not None:
+                if not capture.ready or not child_eof or not os.WIFEXITED(status):
+                    raise ValueError('session did not complete normally')
+                # Independent status channel: even exit 1/125 is a normal exit,
+                # not a startup failure. Write only after the terminal is restored.
+                pathlib.Path(auto_result).write_text('completed\n', encoding='ascii')
+            code = os.waitstatus_to_exitcode(status)
+            return code if code >= 0 else 128 - code
 
 
 def visible(value):
@@ -507,10 +554,14 @@ def main():
         if sys.argv[1:] == ['--version']:
             print(VERSION)
             return 0
+        if len(sys.argv) in (3, 4) and sys.argv[1] == '--auto-result':
+            if len(sys.argv) == 4 and sys.argv[3] != '--login':
+                raise ValueError('invalid startup options')
+            return run_shell(auto_result=sys.argv[2], login=len(sys.argv) == 4)
         if sys.argv[1:]:
             raise ValueError('usage: lastoutput [--version]')
         return run_shell()
-    except (OSError, ValueError, RuntimeError) as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f'LastOutput: {exc}', file=sys.stderr)
         return 1
 

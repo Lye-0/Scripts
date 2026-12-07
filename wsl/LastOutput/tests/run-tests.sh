@@ -1,5 +1,12 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+script_dir=${BASH_SOURCE[0]%/*}
+[[ $script_dir != "${BASH_SOURCE[0]}" ]] || script_dir=.
+root=$(cd -- "$script_dir/.." && pwd)
+source "$root/src/python.sh"
+if ! python=$(lastoutput_resolve_python "$HOME/.local/share/lastoutput/python-paths"); then
+    printf 'LastOutput: no usable Python 3.10+.\n' >&2
+    exit 1
+fi
 export PYTHONDONTWRITEBYTECODE=1
-exec python3 "$root/tests/run-tests.py" "$@"
+exec "$python" "$root/tests/run-tests.py" "$@"
